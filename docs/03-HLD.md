@@ -1,0 +1,49 @@
+# 03 · High-level design
+
+Deploy one instance of each mandatory component on a local Docker Compose network. The browser reaches one HTTPS origin. A frontend web server serves the React build and forwards API and hub traffic to Ocelot. Ocelot routes versioned requests, SignalR negotiation and WebSocket upgrades. Services validate tokens independently.
+
+```mermaid
+flowchart LR
+  U[Customer or operator browser] --> UI[React and same-origin web server]
+  UI --> G[Ocelot gateway]
+  G --> I[Identity]
+  G --> B[Business]
+  G --> Q[Queue and Scheduling]
+  G --> N[Notification and SignalR]
+  I --> ID[(Identity SQLite)]
+  B --> BD[(Business SQLite)]
+  Q --> QD[(Queue SQLite)]
+  N --> ND[(Notification SQLite)]
+  Q -->|Read offering with caller token| B
+  Q -->|Resolve walk-in customer| I
+  Q -->|Outbox publisher| R[RabbitMQ]
+  R -->|Visit changes| N
+  N -.->|Live hints via gateway| U
+  G -.-> T[Local OpenTelemetry collector]
+  Q -.-> T
+  N -.-> T
+  AI[Optional Intelligence] -.-> O[Local Ollama]
+  AI -.-> AD[(Intelligence SQLite)]
+  DEV[Optional simulator] -.-> M[MQTT broker]
+  M -.-> D[Optional IoT adapter]
+  D -.-> DD[(IoT SQLite)]
+```
+
+| Boundary | Authority and dependency |
+| --- | --- |
+| Identity | Account credentials, memberships, tenant-bound JWT and customer lookup. Demo bootstrap creates two businesses' memberships with stable business identifiers. |
+| Business | Business profile and service offerings. Owner configures duration and checklist. Tenant-scoped read at intake supplies an immutable snapshot. |
+| Queue and Scheduling | Operating calendar, window availability, visit state, history, scheduling rule and estimates. All dispatch decisions occur in one database transaction. |
+| Notification | Durable customer inbox and authenticated SignalR hub. A visit event becomes a customer notice and triggers invalidation hints. The client fetches authoritative state. |
+| Intelligence (optional) | Authenticated retrieval of approved tenant preparation text, source attribution and local Ollama inference. Private document index. |
+| IoT (optional) | Isolated simulated MQTT observations and tenant/device mapping. Read-only demo telemetry. |
+
+## Failure boundaries and operations
+
+Booking and walk-in intake require a successful offering lookup. Walk-in intake also verifies the supplied customer at Identity. Bound each lookup to two seconds and return a retryable 503 on dependency failure before opening a write transaction. Existing visits can proceed using their snapshots. A stale availability read is resolved by the booking transaction. Outbox delivery is asynchronous, so notification lag cannot undo intake.
+
+Each database sits on its own named local volume. RabbitMQ has a persistent volume. A single active service instance owns each SQLite writer workload. Startup applies that service's migrations before readiness. Use per-service liveness (process responsive) and readiness (schema current and own store reachable). Report broker connection and oldest pending event age separately. The queue API can remain ready during broker downtime.
+
+Use Serilog structured console logs and OpenTelemetry HTTP, database and messaging spans from every service and gateway. Export via OTLP to a local collector with a local trace viewer. Track request latency, dispatch conflicts, outbox age, retry counts and dead-letter depth. Exclude business and customer IDs from metric dimensions. Record trace context with the outbox entry so the consumer trace can be followed after the original request ends.
+
+Verify the .NET 10/Ocelot package combination, JWT forwarding, hub negotiation and WebSocket reconnect in the first implementation spike. Preferred fallback transport is SignalR long polling through the same authenticated origin.

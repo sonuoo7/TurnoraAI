@@ -1,0 +1,57 @@
+# 05 · Database design
+
+Each service owns a separate EF Core migration history and SQLite volume. An identifier from another service is an opaque value. No cross-database joins, foreign keys or transactions. Use UTC integer epoch milliseconds for instants, UUID strings for public IDs, integers for versions, explicit length and range checks, and foreign key enforcement on every connection.
+
+```mermaid
+erDiagram
+  ACCOUNT ||--o{ MEMBERSHIP : holds
+  BUSINESS ||--o{ OFFERING : lists
+  COUNTER ||--o{ VISIT : handles
+  VISIT ||--|{ VISIT_HISTORY : records
+  VISIT ||--|{ OUTBOX : emits
+  INBOX ||--|| NOTICE : deduplicates
+  ACCOUNT {
+    string userId PK
+    string login UK
+    string passwordHash
+  }
+  MEMBERSHIP {
+    string businessId PK
+    string userId PK
+    string role
+  }
+  VISIT {
+    string businessId PK
+    string visitId PK
+    string customerId
+    string state
+    int version
+    int checkInSequence
+  }
+  NOTICE {
+    string noticeId PK
+    string businessId
+    string recipientId
+    string sourceEventId UK
+  }
+```
+
+| Database | Tables, key fields and invariants |
+| --- | --- |
+| Identity | Account with normalized unique login and framework password hash. Membership primary key (businessId, userId) references Account and holds one role. |
+| Business | Business keyed by businessId with display name. Offering keyed by (businessId, offeringId), references Business, stores name, expected minutes (1–240), ordered checklist JSON. Owner create command receipts live here. |
+| Queue | Counter keyed by businessId with zone, opening and closing local times and next sequence. Visit keyed by (businessId, visitId) references Counter. Holds customerId, offeringId, snapshot JSON, optional reserved start/end UTC, state, version, optional sequence, created/check-in/start/end times. Version starts at 1. |
+| Queue journal | VisitHistory keyed by (businessId, visitId, version) with transition, actorId and occurredAt. Outbox keyed by eventId with tenant-qualified visit reference, version, event body, trace context, attempts, nextAttemptAt and publishedAt. Unique (businessId, visitId, version). |
+| Business and Queue | Each has CommandReceipt keyed by (businessId, actorId, operation, idempotencyKey), with normalized request fingerprint, status, response body, ETag if applicable and createdAt. Retain for the demo lifetime. |
+| Notification | Inbox primary key (consumerName, eventId), receivedAt. Notice keyed by noticeId, stores businessId, recipientId, visitId, visitVersion, state, occurredAt, receivedAt and unique sourceEventId. Notice and inbox marker persist together. |
+| Optional services | Intelligence owns tenant-qualified documents and chunks with source references. IoT owns tenant-qualified device bindings and unique device observation IDs. Define migrations only if the stretch scope is approved. |
+
+## Critical Queue indexes
+
+- Unique (businessId, customerId) for states Booked, Waiting and InService enforces one open visit.
+- Unique (businessId, reservedStartUtc) for reserved visits with state other than Cancelled. Cancelling after check-in can free only a past window, which cannot be rebooked.
+- Unique businessId where state is InService enforces one active counter occupant.
+- Unique (businessId, checkInSequence) where sequence exists. Index (businessId, state, checkInSequence) for dispatch and position.
+- Index pending outbox by (nextAttemptAt, eventId) where publishedAt is null. Index notices by (businessId, recipientId, receivedAt, noticeId) for stable pagination.
+
+Enable WAL on local disk, keep write transactions short and use the SQLite online backup facility for a consistent per-service snapshot. For a coordinated demo checkpoint, quiesce writes and drain messaging first. Exercise migrations on a copy of the previous schema and restore into fresh volumes. Retain synthetic history, receipts and inbox markers through the demo. A production retention policy requires separate review. [SQLite WAL documentation](https://www.sqlite.org/wal.html)

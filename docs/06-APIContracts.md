@@ -1,0 +1,34 @@
+# 06 · HTTP and live contracts
+
+All external paths below are relative to `/api/v1` except the hub and internal probes. JSON uses camelCase, UUIDs and UTC RFC 3339 timestamps. Business context comes from the JWT after login. O = operator or owner, C = customer, A = owner, M = any authenticated member. Customer reads always apply a subject predicate.
+
+| Method and path | Access | Request → success |
+| --- | --- | --- |
+| POST /auth/token | Public, rate limited | {login,password,businessId} → 200 {accessToken,tokenType,expiresIn}; generic 401 on invalid credentials or membership |
+| GET /business | M | → 200 {businessId,displayName} |
+| GET /offerings | M | → 200 {items: Offering[]} |
+| POST /offerings | A | {name,durationMinutes,checklist} → 201 Offering with offeringId |
+| GET /windows?date=YYYY-MM-DD | M | Business-local date → 200 {zone,items:[{startUtc,endUtc}]} of bookable windows |
+| POST /visits/bookings | C | {offeringId,startUtc} → 201 Visit for caller |
+| POST /visits/walk-ins | O | {customerId,offeringId} → 201 Visit in Waiting |
+| GET /visits/mine | C | → 200 {visit: Visit or null} for own open visit |
+| GET /visits/{visitId} | C own, O | → 200 Visit with current estimate where eligible |
+| GET /queue | O | → 200 {active,waiting,booked}, active nullable, waiting ordered by sequence and booked by window start; includes overdue unresolved bookings |
+| POST /queue/dispatch | O | Empty object → 200 selected Visit |
+| POST /visits/{visitId}/check-in | O | Empty object → 200 Visit |
+| POST /visits/{visitId}/complete | O | Empty object → 200 Visit |
+| POST /visits/{visitId}/cancel | C own, O | Empty object → 200 Visit |
+| POST /visits/{visitId}/no-show | O | Empty object → 200 Visit |
+| GET /notifications?cursor=…&limit=20 | C | → 200 {items,nextCursor}, newest received first. Each item has noticeId, visitId, visitVersion, state and occurredAt. Limit 1–100. |
+
+**Representations.** Offering has offeringId, name (1–80 characters), durationMinutes and checklist (up to 12 plain-text items of 1–160 characters). Visit has visitId, offeringId, customerId, offeringSnapshot (name, durationMinutes, checklist), state, version, reservedStartUtc, reservedEndUtc, checkedInAt, startedAt, endedAt, aheadCount, estimatedWaitMinutes and asOfUtc. Inapplicable fields are null. Board entries use Visit. Responses are private and uncached. Cursor binds the last receivedAt and noticeId to the authenticated business and recipient.
+
+**Mutation rules.** Every business mutation requires a client-generated UUID in Idempotency-Key. Login is exempt. Retrying the same operation, target, actor, key, precondition and body returns the original success status and representation. Reusing the key with changed input returns 409 key_reused. Visit-specific POSTs require If-Match with the quoted decimal visit version. Missing precondition gives 428, stale version 412. Successful single-visit responses include that version as ETag for state changes. Time-dependent estimates can change between reads. New bookings and dispatch use transactional capacity guards.
+
+**Example.** A booking POST with a free start instant returns 201 and state Booked at version 1. At the window start, staff send check-in with If-Match `"1"` and a fresh key. The response is Waiting at version 2. A duplicate network retry with the original key and precondition returns that success. A distinct stale check-in returns 412.
+
+**Errors.** Use application/problem+json with type, title, status, code, traceId and optional field errors. Map malformed input or invalid window alignment to 400, unauthenticated to 401, role denial to 403, invisible or missing resources to 404, and business conflicts to 409 (window_taken, visit_open, counter_busy, queue_empty, illegal_transition, outside_window). Map rate limiting to 429, exhausted lock budget and unavailable dependencies to 503 with Retry-After. Never include SQL, stack traces or tenant details.
+
+**Internal lookup.** Queue uses the caller's bearer token on Business GET /offerings/{offeringId} and Identity GET /customers/{customerId} under /internal/v1. Business returns the scoped Offering. Identity permits O and returns only an existing same-tenant customerId. Neither internal route is exposed by Ocelot. Service probes /health/live and /health/ready are internal.
+
+**Live contract.** Authenticated hub at /hubs/v1/flow, with gateway routes for negotiation and transports. Notification sends `flowChanged` with an empty object to staff of that business and `visitChanged` with {visitId,version} to the visit customer. A tenant-wide `queueChanged` hint with an empty object tells connected customers to refresh their own estimate. Clients coalesce refreshes, reload on reconnect and poll every 15 seconds while viewing live status. The hub accepts no client-selected groups. Add fields compatibly to v1. Breaking changes require a new version.
