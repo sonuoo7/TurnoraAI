@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Turnora.Identity.Domain/Turnora.Identity.Domain.csproj" />
+  </ItemGroup>
+</Project>

@@ -4,18 +4,20 @@ Each service owns a separate EF Core migration history and SQLite volume. An ide
 
 ```mermaid
 erDiagram
-  ACCOUNT ||--o{ MEMBERSHIP : holds
+  USERS ||--o{ USER_ROLES : holds
+  ROLES ||--o{ USER_ROLES : assigns
+  USER_ROLES ||--o{ REFRESH_TOKENS : scopes
   BUSINESS ||--o{ OFFERING : lists
   COUNTER ||--o{ VISIT : handles
   VISIT ||--|{ VISIT_HISTORY : records
   VISIT ||--|{ OUTBOX : emits
   INBOX ||--|| NOTICE : deduplicates
-  ACCOUNT {
+  USERS {
     string userId PK
     string login UK
     string passwordHash
   }
-  MEMBERSHIP {
+  USER_ROLES {
     string businessId PK
     string userId PK
     string role
@@ -38,13 +40,23 @@ erDiagram
 
 | Database | Tables, key fields and invariants |
 | --- | --- |
-| Identity | Account with normalized unique login and framework password hash. Membership primary key (businessId, userId) references Account and holds one role. |
+| Identity | Users has a unique normalized email, framework password hash, failure count and optional lockout expiry. UserRoles is the membership keyed by (BusinessId, UserId) with foreign keys to Users and Roles. The Roles table constrains names to Owner, Operator and Customer. |
 | Business | Business keyed by businessId with display name. Offering keyed by (businessId, offeringId), references Business, stores name, expected minutes (1–240), ordered checklist JSON. Owner create command receipts live here. |
 | Queue | Counter keyed by businessId with zone, opening and closing local times and next sequence. Visit keyed by (businessId, visitId) references Counter. Holds customerId, offeringId, snapshot JSON, optional reserved start/end UTC, state, version, optional sequence, created/check-in/start/end times. Version starts at 1. |
 | Queue journal | VisitHistory keyed by (businessId, visitId, version) with transition, actorId and occurredAt. Outbox keyed by eventId with tenant-qualified visit reference, version, event body, trace context, attempts, nextAttemptAt and publishedAt. Unique (businessId, visitId, version). |
 | Business and Queue | Each has CommandReceipt keyed by (businessId, actorId, operation, idempotencyKey), with normalized request fingerprint, status, response body, ETag if applicable and createdAt. Retain for the demo lifetime. |
 | Notification | Inbox primary key (consumerName, eventId), receivedAt. Notice keyed by noticeId, stores businessId, recipientId, visitId, visitVersion, state, occurredAt, receivedAt and unique sourceEventId. Notice and inbox marker persist together. |
 | Optional services | Intelligence owns tenant-qualified documents and chunks with source references. IoT owns tenant-qualified device bindings and unique device observation IDs. Define migrations only if the stretch scope is approved. |
+
+## Identity migration
+
+InitialIdentity creates Users, Roles, UserRoles, RefreshTokens, LoginAttempts and SecurityAudits in the service-owned SQLite file. Roles are migration data. Bootstrap staff credentials come from runtime configuration. Each refresh row has a 64-character SHA-256 digest primary key, indexed family UUID, membership foreign key, absolute expiry, consumption time and revocation time. All descendants inherit the original family expiry. Retain consumed rows during the family lifetime for replay detection.
+
+LoginAttempts stores optional known user ID, attempted business ID, time and outcome, indexed by user and time. SecurityAudits stores action, optional actor and subject IDs, business and UTC epoch milliseconds, indexed by business and time. Failed logins and replay revocations commit before returning 401. A SQLite immediate transaction serializes registration, login counters, rotation and family revocation. Login attempts and audit entries remain private to Identity. This phase has no integration event.
+
+## Business migration
+
+The Phase 4 InitialBusiness migration creates Businesses, Offerings and CommandReceipts. Both dependent tables reference their own tenant profile. Offering validation trims plain text, preserves checklist order, and enforces the documented length, count and duration bounds. Each successful create and its receipt commit together under one SQLite write transaction. Receipts store the normalized payload fingerprint, original status and response, and UTC creation time. Retention covers the demo lifetime. Tenant profiles come from trusted configuration keyed by the same UUID as Identity membership.
 
 ## Critical Queue indexes
 

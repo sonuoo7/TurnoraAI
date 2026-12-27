@@ -1,6 +1,6 @@
 # 11 · Architecture decision record
 
-All entries are proposed for owner review. The requested stack sets the technical direction. The choices below define how it fits the local, 30-day build.
+ADR-01 through ADR-10 are proposed for owner review. ADR-11 records the owner's approved Phase 2 runtime choice.
 
 | ID | Decision and reason | Cost or revisit trigger |
 | --- | --- | --- |
@@ -14,5 +14,23 @@ All entries are proposed for owner review. The requested stack sets the technica
 | ADR-08 | Authenticate once per business context with short-lived JWTs. Recheck tenant and resource ownership in each service. | Role changes can lag until token expiry. Seeded provisioning fits the demo. |
 | ADR-09 | Apply Clean Architecture to Queue; use narrow handlers and adapters in smaller services. | Promote additional domain layers only as rules accumulate. Keep messaging concerns outside aggregates. |
 | ADR-10 | Deterministic checklist, dispatch and estimates deliver the core value. Optional local RAG can explain approved preparation notes. | No measured benefit from a model is assumed. Only add inference after core acceptance and a hardware check. |
+| ADR-11 | Use .NET 9 throughout the foundation at the owner's request. The installed 9.0.3xx SDK supports the XML solution format. Align ASP.NET Core, EF Core SQLite and Serilog.AspNetCore dependencies to major version 9. | Restore, build and run both test projects on the available SDK. Review runtime support before a production deployment. |
+
+## Phase 3 decisions
+
+- Owner-only registration creates one customer membership in the authenticated business. A globally unique email cannot be attached to a different business through registration. Separate runtime provisioning creates staff memberships.
+- Access JWTs use asymmetric signatures and include a session family ID. Identity checks the live family before accepting a protected request. Shared bearer validation keeps other services independent of the Identity database.
+- Refresh rotation uses an absolute family lifetime. Concurrent use of the same credential results in one rotation and a family revocation on replay. Clients serialize refresh and recover by signing in.
+- Login, registration and session management are local Identity decisions. Their audit effects commit in the same transaction. There is no outbound event contract for Identity in this phase.
+
+## Phase 4 decisions
+
+- Share field labels, inline messages, focus states, icons and typography across six screens using React and local CSS. Use installed system fonts and decorative CSS artwork to keep the demo independent of external assets.
+- Keep search, catalog totals and the detail selection in the authenticated workspace. Calculate summaries from tenant-scoped API data. Create requests retain their idempotency key across retries of the same payload. The screen exposes only the fields supported by the service contract.
+
+- Trusted configuration provisions Business profiles with the UUIDs used for Identity membership. The public API cannot select a tenant or create a business on first read.
+- Business calls Identity to check the live session before catalog access. This makes logout effective on the next request and adds a bounded dependency on Identity availability. No service reads the other's SQLite file.
+- An owner creation command stores its immutable offering and receipt in one transaction. Business emits no integration event under the v1 contract. The internal tenant-scoped detail route supplies the offering for the later intake snapshot.
+- The days 4–7 exit demonstration requires browser sign-in and catalog screens. The native demo uses Vite's same-origin proxy and memory-only credentials. Queue work begins after the Phase 4 gate.
 
 A changed decision should record its date, owner, rationale, affected contracts and migration or test implications. Open product questions are recorded in [MVP scope](12-MVP-Scope.md).

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../../../BuildingBlocks/Turnora.Observability/Turnora.Observability.csproj" />
+    <ProjectReference Include="../Turnora.Queue.Infrastructure/Turnora.Queue.Infrastructure.csproj" />
+    <ProjectReference Include="../Turnora.Queue.Application/Turnora.Queue.Application.csproj" />
+  </ItemGroup>
+</Project>

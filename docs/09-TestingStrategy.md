@@ -18,6 +18,12 @@ Verify business invariants at the lowest layer that can actually break them. Use
 
 ## Release evidence
 
+For Phase 4, the native Edge suite captures landing, sign-in, owner, customer, create and detail states at 1440 × 900, 1280 × 800, 768 × 1024 and 390 × 844. It checks horizontal bounds, hit targets, keyboard navigation, field feedback, in-flight actions, success and empty states. Fixture setup generates temporary credentials and captures sign-in before typing. See the [rendered gallery and results](codex-evidence/phase-04-business.md#screen-gallery).
+
+Phase 4 runs Business integration tests against isolated, migrated SQLite files and the actual Identity test server. A Playwright scenario starts Kestrel, Ocelot and Vite and exercises the two-tenant catalog in a browser and over HTTP. [Phase 4 evidence](codex-evidence/phase-04-business.md)
+
+Phase 3 runs real Identity migrations against isolated SQLite files and boots both test hosts. It covers owner registration, tenant and role denials, JWT validation, refresh concurrency, replay, logout, lockout and rate limiting. The [Identity evidence](codex-evidence/phase-03-identity.md) records the automated results and native gateway/restart checks.
+
 Run domain and contract tests on each relevant change. Run real-store integration and browser suites at slice boundaries and on the final candidate. Include JSON examples as contract fixtures. Check required fields, unknown optional fields, stable casing, status, headers and event routing. Test the gateway itself for negotiation and reconnect.
 
 Use a synthetic fixture with two counters in separate businesses, an owner, two operator sessions and at least two customers per business. Freeze the opening interval around the demo clock. Capture actual results, revision, fixture, reproduction steps and known failures in the evidence log. A failing tenant-isolation, scheduling or delivery invariant blocks the core demo. No tests have run in the documentation phase.

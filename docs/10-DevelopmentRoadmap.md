@@ -2,9 +2,13 @@
 
 The clock below starts after design approval. One developer owns each slice. Run locally and capture evidence at each exit. Optional work can use contingency only after the mandatory demo passes.
 
+Phase 3 delivered Identity. Phase 4 completes the days 4–7 milestone with Business persistence, owner offering creation, tenant sign-in in React, and catalog and checklist screens. Phase 5 begins the days 8–12 booking and intake slice.
+
+The Phase 4 exit demonstration passed on the native stack, including two-tenant Edge verification and responsive screen review. The next milestone requires owner approval. [Phase 4 evidence](codex-evidence/phase-04-business.md)
+
 | Days | Work and dependency | Exit demonstration |
 | --- | --- | --- |
-| 1–3 | Confirm product assumptions. Pin compatible .NET 10, EF Core and Ocelot versions. Spike gateway routes, JWT validation, SignalR negotiation/upgrades and SQLite contention. | Browser connects through gateway; two independent writers preserve the counter guard. Record exact versions and machine. |
+| 1–3 | Confirm product assumptions. Pin compatible .NET 9, EF Core and Ocelot versions. Spike gateway routes, JWT validation, SignalR negotiation/upgrades and SQLite contention. | Browser connects through gateway; two independent writers preserve the counter guard. Record exact versions and machine. |
 | 4–7 | Build Identity and Business, tenant-scoped login, operator/customer fixtures, catalog and checklist screens. Establish private volumes and migrations. | Two businesses sign in. Customer sees only own catalog. Owner creates offering. |
 | 8–12 | Implement calendar, booking and walk-in intake, snapshots, receipts, history and transactional outbox writes. | Competing bookings have one winner. Retry after lost response returns original result. |
 | 13–16 | Implement check-in sequence, dispatch, transitions, estimates and operator board. | Two operators contend safely. Show a customer moving from booking through completion. |

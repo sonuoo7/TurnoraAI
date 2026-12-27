@@ -2,7 +2,200 @@
 
 Turnora AI helps a small service business answer three customer questions before the counter gets busy. What should I bring? When should I arrive? How many checked-in customers are ahead of me?
 
-**Status** — Proposed design awaiting review. The 30-day solo build for GeeksforGeeks × OpenAI Build with Codex targets a local demonstration at an independent repair counter. The same workflow can serve a single-chair salon. All examples use fictitious customers.
+**Status** — Phase 4 delivers a signed-in service catalog. Owners publish service durations and preparation checklists. Customers and operators can read their business's catalog. [Phase 4 validation](docs/codex-evidence/phase-04-business.md)
+
+The [landing page](http://localhost:5173/) links to [tenant sign-in](http://localhost:5173/catalog). The catalog includes searchable service cards, expected duration and a preparation checklist for each service. Owners also see catalog totals and a creation form. The [screen gallery](docs/codex-evidence/phase-04-business.md#screen-gallery) shows all six screens at desktop, laptop, tablet and mobile sizes.
+
+## Local startup
+
+### Windows demo with persistent Owner and Customer accounts
+
+From the repository root, build the Debug solution and install the web dependencies once. The demo helper uses PowerShell 7 on Windows and generates a dedicated business UUID, independent random passwords and a signing key. The account fixture uses Windows user-bound credential encryption. Its databases and keys are under the ignored `secrets/catalog-demo/` directory. Run the helper as the same Windows user each time.
+
+```powershell
+dotnet build Turnora.slnx
+npm.cmd ci --prefix src/Web/Turnora.Web
+pwsh -File ./scripts/catalog-demo.ps1 Init
+```
+
+Run each line in its own PowerShell terminal at the repository root.
+
+```powershell
+pwsh -File ./scripts/catalog-demo.ps1 Identity
+pwsh -File ./scripts/catalog-demo.ps1 Business
+pwsh -File ./scripts/catalog-demo.ps1 Gateway
+pwsh -File ./scripts/catalog-demo.ps1 Web
+```
+
+Once the hosts are ready, run the following in another terminal. Registration verifies the Customer profile through Ocelot. The credentials command displays both passwords and their shared UUID on your terminal. Subsequent runs reuse the same accounts.
+
+```powershell
+pwsh -File ./scripts/catalog-demo.ps1 RegisterCustomer
+pwsh -File ./scripts/catalog-demo.ps1 Credentials
+```
+
+Open the [visit guide](http://localhost:5173/) or [catalog sign-in](http://localhost:5173/catalog). Use the Owner account to create an offering, then sign out and use the Customer account to open its checklist. Startup commands for the other foundation hosts appear below.
+
+Use a stable .NET 9 SDK with an up-to-date ASP.NET Core 9 runtime, Node 24 and npm. Docker with Compose v2 is optional for the local RabbitMQ instance. Run commands from the repository root unless indicated.
+
+```sh
+dotnet restore Turnora.slnx
+dotnet build Turnora.slnx --no-restore
+dotnet test Turnora.slnx --no-build
+```
+
+For the catalog, run Identity, Business, Gateway and Web in four terminals. Follow the key and business profile setup below on first startup. The other hosts in the table are independent.
+
+| Host | Local port | Command |
+| --- | --- | --- |
+| Gateway | 5000 | `dotnet run --project src/Gateway/Turnora.Gateway --launch-profile http` |
+| Identity | 5001 | `dotnet run --project src/Services/Identity/Turnora.Identity.Api --launch-profile http` |
+| Business | 5002 | `dotnet run --project src/Services/Business/Turnora.Business.Api --launch-profile http` |
+| Queue and Scheduling | 5003 | `dotnet run --project src/Services/Queue/Turnora.Queue.Api --launch-profile http` |
+| Notification | 5004 | `dotnet run --project src/Services/Notification/Turnora.Notification.Api --launch-profile http` |
+| Intelligence (optional) | 5005 | `dotnet run --project src/Services/Intelligence/Turnora.Intelligence.Api --launch-profile http` |
+| Web | 5173 | `npm run dev` from the web directory |
+
+```sh
+cd src/Web/Turnora.Web
+npm ci
+npm run lint
+npm run build
+npm run dev
+```
+
+Open [the visit guide](http://localhost:5173). Each backend host has `/health/live`, `/health/ready` and a development OpenAPI document. Identity readiness checks its signing configuration, database and migration state. Gateway readiness describes the gateway process. [Identity OpenAPI](http://localhost:5001/openapi/v1.json)
+
+With Identity and the gateway running, compare [direct readiness](http://localhost:5001/health/ready) with [proxied readiness](http://localhost:5000/dev/services/identity/health/ready). The same development-only route accepts business, queue, notification or intelligence and either probe. Development CORS allows GET from `http://localhost:5173`. Keep the native HTTP profiles on loopback. The target end-to-end architecture uses a single HTTPS origin.
+
+### Identity and gateway setup
+
+Use PowerShell 7 from the repository root. In the **Identity terminal**, create a local RSA key pair once. Keep the private file in a directory accessible only to your account. The example uses the current user's local application data.
+
+```powershell
+$keyDir = Join-Path $env:LOCALAPPDATA 'TurnoraAI/identity-keys'
+[IO.Directory]::CreateDirectory($keyDir) | Out-Null
+$env:Jwt__PrivateKeyPath = Join-Path $keyDir 'private.pem'
+$env:Jwt__PublicKeyPath = Join-Path $keyDir 'public.pem'
+if (!(Test-Path $env:Jwt__PrivateKeyPath) -and !(Test-Path $env:Jwt__PublicKeyPath)) {
+    $rsa = [Security.Cryptography.RSA]::Create(3072)
+    try {
+        [IO.File]::WriteAllText($env:Jwt__PrivateKeyPath, $rsa.ExportPkcs8PrivateKeyPem())
+        [IO.File]::WriteAllText($env:Jwt__PublicKeyPath, $rsa.ExportSubjectPublicKeyInfoPem())
+    } finally { $rsa.Dispose() }
+}
+```
+
+For first startup, supply a stable business UUID, an owner email, and a 12–128 character password. Use the same UUID for that business on later runs. Identity applies its migration automatically. The default database is `identity.db` in the host working directory. Override it with `ConnectionStrings__Identity` to select a private absolute database path.
+
+```powershell
+$env:Identity__Bootstrap__0__BusinessId = Read-Host 'Business UUID'
+$env:Identity__Bootstrap__0__Email = Read-Host 'Owner email'
+$env:Identity__Bootstrap__0__Password = Read-Host 'Owner password' -MaskInput
+$env:Identity__Bootstrap__0__Role = 'Owner'
+dotnet run --project src/Services/Identity/Turnora.Identity.Api --launch-profile http
+```
+
+After the first boot, remove the four bootstrap variables from the Identity terminal or start a fresh terminal with just the two key paths. Staff accounts persist. Additional numbered entries support provisioning another business owner or an Operator with a distinct email. Matching entries are safe to repeat. A conflicting membership stops startup.
+
+In a **separate gateway terminal** set the public key path and start Ocelot.
+
+```powershell
+$env:Jwt__PublicKeyPath = Join-Path $env:LOCALAPPDATA 'TurnoraAI/identity-keys/public.pem'
+dotnet run --project src/Gateway/Turnora.Gateway --launch-profile http
+```
+
+Use `POST /api/v1/auth/token` at port 5000 with JSON fields `login` (email), `password` and `businessId`. Send the returned access token in the Authorization bearer header. An owner can register a customer with email and password. Keep token responses in memory and use synthetic credentials on local HTTP. Full endpoint descriptions and failure codes appear in the [API contracts](docs/06-APIContracts.md).
+
+### Run the signed-in catalog
+
+In a **Business terminal** at the repository root, point Business at the same public key as Gateway. On first startup, supply the exact business UUID provisioned at Identity and the business's display name. These are trusted local configuration values. Business applies its migration and stores the profile in its own `business.db`. For another tenant, add entries with index 1, 2, and so on. Later starts can omit the profile entries.
+
+```powershell
+$env:Jwt__PublicKeyPath = Join-Path $env:LOCALAPPDATA 'TurnoraAI/identity-keys/public.pem'
+$env:Business__Profiles__0__BusinessId = Read-Host 'Business UUID used at Identity'
+$env:Business__Profiles__0__DisplayName = Read-Host 'Business display name'
+dotnet run --project src/Services/Business/Turnora.Business.Api --launch-profile http
+```
+
+Use `ConnectionStrings__Business` to override the private Business SQLite file. The default Identity URL for live session checks is `http://localhost:5001` and can be set with `Services__Identity`. Keep the two service databases and the signing private key separate.
+
+In the **Web terminal** run the following commands from the repository root.
+
+```powershell
+cd src/Web/Turnora.Web
+npm ci
+npm run dev
+```
+
+Open the [signed-in catalog](http://localhost:5173/catalog) with the business UUID, email and password. The [visit guide](http://localhost:5173/) also links to the catalog. An owner can add a service and its ordered checklist. A customer account created through the existing owner-only Identity endpoint can sign in to view the same services. A page reload requires a new sign-in. Vite forwards relative API requests to the [gateway catalog endpoint](http://localhost:5000/api/v1/offerings), which requires a bearer token. Inspect the direct [Business OpenAPI document](http://localhost:5002/openapi/v1.json) or [Business readiness](http://localhost:5002/health/ready).
+
+### Local customer fixture
+
+For a local customer demonstration, register a synthetic customer through Ocelot after the owner has been provisioned. The following PowerShell commands prompt for credentials, keep the token in memory, and discard the temporary variables after registration. Then sign in at `/catalog` with the new customer account and the same business UUID.
+
+```powershell
+$api = 'http://localhost:5000/api/v1/auth'
+$login = @{ businessId = Read-Host 'Business UUID'; login = Read-Host 'Owner email'; password = Read-Host 'Owner password' -MaskInput }
+$pair = Invoke-RestMethod "$api/token" -Method Post -ContentType application/json -Body ($login | ConvertTo-Json)
+$customer = @{ email = Read-Host 'Customer email'; password = Read-Host 'Customer password (12–128 characters)' -MaskInput }
+$headers = @{ Authorization = "Bearer $($pair.accessToken)" }
+try {
+    Invoke-RestMethod "$api/register" -Method Post -Headers $headers -ContentType application/json -Body ($customer | ConvertTo-Json) | Out-Null
+} finally {
+    try { Invoke-RestMethod "$api/logout" -Method Post -Headers $headers | Out-Null }
+    finally { Remove-Variable login,pair,customer,headers }
+}
+```
+
+### Browser and live API test
+
+Build the solution in Debug, run `npm ci` in the web directory, and stop any development processes listening on 5000, 5001, 5002 and 5173. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
+
+```powershell
+$env:PLAYWRIGHT_CHANNEL = 'msedge'
+npm run test:e2e
+```
+
+With Playwright's Chromium installed, omit the channel setting. The browser test covers sign-in, refresh, owner creation, customer visibility, logout, isolation and a Business restart.
+
+### Optional local broker
+
+The Phase 4 catalog runs natively with SQLite and works without a broker. For the optional messaging foundation, use the Compose instructions below.
+
+Copy `.env.example` to `.env`. Set a unique non-guest local username and generated password. Compose requires both. From the root run the following commands. Quiet validation avoids printing the resolved credentials.
+
+```sh
+docker compose config --quiet
+docker compose up -d --wait rabbitmq
+docker compose ps
+docker compose down
+```
+
+AMQP listens on loopback port 5672 and the [management UI](http://localhost:15672) on 15672. The named volume preserves broker state. Initial credentials apply when RabbitMQ initializes a fresh volume. The native application hosts and frontend can run independently of the broker.
+
+## Repository layout
+
+```text
+Turnora.slnx                    Backend and smoke-test projects
+Directory.Build.props           Shared net9.0 compiler settings
+global.json                     .NET 9 SDK selection
+compose.yaml                    Local RabbitMQ, volume and health check
+src/
+  Gateway/Turnora.Gateway/      Ocelot Identity and Business routes, development probes
+  Services/
+    Identity/                   Api, Application, Domain, Infrastructure
+    Business/                   Api, Application, Domain, Infrastructure
+    Queue/                      Api, Application, Domain, Infrastructure
+    Notification/               Lightweight API host
+    Intelligence/               Optional standalone API host
+  BuildingBlocks/               Contracts, Messaging, Observability, Security
+  Web/Turnora.Web/src/          components, pages, features, hooks, services, routes, types
+tests/                          Turnora.Gateway.Tests and Turnora.Services.Tests
+docs/                           Design baseline and Codex evidence
+```
+
+Serilog writes structured JSON to the console. Identity and Business each own their SQLite schema and migrations in Infrastructure. Contracts and Messaging are reserved for later cross-service integration.
 
 ## Review guide
 
@@ -14,6 +207,6 @@ Turnora AI helps a small service business answer three customer questions before
 | How will one developer deliver and verify it? | [Testing strategy](docs/09-TestingStrategy.md) · [Roadmap](docs/10-DevelopmentRoadmap.md) · [Decision record](docs/11-ArchitectureDecisions.md) |
 | How should contributors work and record evidence? | [Agent guidance](AGENTS.md) · [Codex evidence](docs/codex-evidence/README.md) |
 
-The proposed stack is React with TypeScript, Ocelot, ASP.NET Core on .NET 10, EF Core with a private SQLite database per service, JWT, RabbitMQ, SignalR, Docker Compose, Serilog and OpenTelemetry. The core demonstration runs on one machine with zero paid APIs or hosted infrastructure. Local Ollama and simulated MQTT are separate stretch goals.
+The proposed stack is React with TypeScript, Ocelot, ASP.NET Core on .NET 9, EF Core with a private SQLite database per service, JWT, RabbitMQ, SignalR, Docker Compose, Serilog and OpenTelemetry. The core demonstration runs on one machine with zero paid APIs or hosted infrastructure. Local Ollama and simulated MQTT are separate stretch goals.
 
 Start review with the booking promise and dispatch rule. A booking reserves an arrival window. Once a customer checks in, the counter serves checked-in customers in arrival order. These choices determine the UI wording, transaction boundaries and acceptance tests.

@@ -1,0 +1,23 @@
+<Solution>
+  <Project Path="src/BuildingBlocks/Turnora.Security/Turnora.Security.csproj" />
+  <Project Path="src/BuildingBlocks/Turnora.Contracts/Turnora.Contracts.csproj" />
+  <Project Path="src/BuildingBlocks/Turnora.Messaging/Turnora.Messaging.csproj" />
+  <Project Path="src/BuildingBlocks/Turnora.Observability/Turnora.Observability.csproj" />
+  <Project Path="src/Gateway/Turnora.Gateway/Turnora.Gateway.csproj" />
+  <Project Path="src/Services/Identity/Turnora.Identity.Domain/Turnora.Identity.Domain.csproj" />
+  <Project Path="src/Services/Identity/Turnora.Identity.Application/Turnora.Identity.Application.csproj" />
+  <Project Path="src/Services/Identity/Turnora.Identity.Infrastructure/Turnora.Identity.Infrastructure.csproj" />
+  <Project Path="src/Services/Identity/Turnora.Identity.Api/Turnora.Identity.Api.csproj" />
+  <Project Path="src/Services/Business/Turnora.Business.Domain/Turnora.Business.Domain.csproj" />
+  <Project Path="src/Services/Business/Turnora.Business.Application/Turnora.Business.Application.csproj" />
+  <Project Path="src/Services/Business/Turnora.Business.Infrastructure/Turnora.Business.Infrastructure.csproj" />
+  <Project Path="src/Services/Business/Turnora.Business.Api/Turnora.Business.Api.csproj" />
+  <Project Path="src/Services/Queue/Turnora.Queue.Domain/Turnora.Queue.Domain.csproj" />
+  <Project Path="src/Services/Queue/Turnora.Queue.Application/Turnora.Queue.Application.csproj" />
+  <Project Path="src/Services/Queue/Turnora.Queue.Infrastructure/Turnora.Queue.Infrastructure.csproj" />
+  <Project Path="src/Services/Queue/Turnora.Queue.Api/Turnora.Queue.Api.csproj" />
+  <Project Path="src/Services/Notification/Turnora.Notification.Api/Turnora.Notification.Api.csproj" />
+  <Project Path="src/Services/Intelligence/Turnora.Intelligence.Api/Turnora.Intelligence.Api.csproj" />
+  <Project Path="tests/Turnora.Services.Tests/Turnora.Services.Tests.csproj" />
+  <Project Path="tests/Turnora.Gateway.Tests/Turnora.Gateway.Tests.csproj" />
+</Solution>

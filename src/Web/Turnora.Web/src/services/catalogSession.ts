@@ -1,0 +1,94 @@
+export type Offering = { offeringId: string; name: string; durationMinutes: number; checklist: string[] }
+type Pair = { accessToken: string; refreshToken: string; expiresIn: number }
+export type Profile = { email: string; userId: string; businessId: string; role: 'Owner' | 'Operator' | 'Customer' }
+export type Business = { businessId: string; displayName: string }
+
+async function send(path: string, init: RequestInit = {}) {
+  return fetch('/api/v1/' + path, { ...init, cache: 'no-store', credentials: 'omit', redirect: 'error' })
+}
+
+async function checked(response: Response) {
+  if (response.ok) return response
+  const body = await response.json().catch(() => ({}))
+  const messages: Record<string, string> = {
+    authentication_failed: 'Sign-in failed or your session has expired.',
+    forbidden: 'Your account cannot perform this action.',
+    rate_limited: 'Too many attempts. Try again in a minute.',
+    invalid_offering: 'Check the service name, duration and preparation items.',
+    not_found: 'The business profile is unavailable. Contact the owner.',
+    key_reused: 'This request has already been used for different service details.',
+  }
+  throw new Error(messages[body.code] ?? `Request failed (HTTP ${response.status}). Please try again.`)
+}
+
+function post(body: unknown): RequestInit {
+  return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+}
+
+export class CatalogSession {
+  private expiresAt: number
+  private rotation?: Promise<void>
+  private closed = false
+
+  private constructor(private pair: Pair, private readonly expired: () => void) {
+    this.expiresAt = Date.now() + pair.expiresIn * 1000
+  }
+
+  static async login(login: string, password: string, businessId: string, expired: () => void) {
+    const response = await checked(await send('auth/token', post({ login, password, businessId })))
+    return new CatalogSession(await response.json(), expired)
+  }
+
+  private invalidate() {
+    if (this.closed) return
+    this.closed = true
+    this.pair = { accessToken: '', refreshToken: '', expiresIn: 0 }
+    this.expired()
+  }
+
+  private renew() {
+    if (!this.rotation) {
+      this.rotation = (async () => {
+        try {
+          const response = await checked(await send('auth/refresh', post({ refreshToken: this.pair.refreshToken })))
+          const next: Pair = await response.json()
+          if (!this.closed) {
+            this.pair = next
+            this.expiresAt = Date.now() + next.expiresIn * 1000
+          }
+        } catch (error) {
+          // The server may have committed rotation before a connection failure.
+          this.invalidate()
+          throw error
+        } finally { this.rotation = undefined }
+      })()
+    }
+    return this.rotation
+  }
+
+  private async request(path: string, init: RequestInit = {}) {
+    if (this.closed) throw new Error('Please sign in again.')
+    if (Date.now() + 5000 >= this.expiresAt) await this.renew()
+    const issue = (token: string) => send(path, { ...init, headers: { ...init.headers, Authorization: 'Bearer ' + token } })
+    const used = this.pair.accessToken
+    let response = await issue(used)
+    if (response.status === 401 && !this.closed) {
+      if (used === this.pair.accessToken) await this.renew()
+      response = await issue(this.pair.accessToken)
+      if (response.status === 401) this.invalidate()
+    }
+    return checked(response)
+  }
+
+  async profile(): Promise<Profile> { return (await this.request('auth/me')).json() }
+  async business(): Promise<Business> { return (await this.request('business')).json() }
+  async list(): Promise<{ items: Offering[] }> { return (await this.request('offerings')).json() }
+  async create(input: Omit<Offering, 'offeringId'>, key: string): Promise<Offering> {
+    const request = post(input)
+    return (await this.request('offerings', { ...request, headers: { ...request.headers, 'Idempotency-Key': key } })).json()
+  }
+  async logout() {
+    try { await this.request('auth/logout', { method: 'POST' }) }
+    finally { this.invalidate() }
+  }
+}

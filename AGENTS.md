@@ -1,6 +1,6 @@
 # Working in Turnora AI
 
-This repository is at the design review gate. The current deliverable is Markdown documentation. Wait for explicit owner approval before scaffolding, installing packages, running services, deploying or implementing features.
+The owner authorized Phase 4 Business and its authenticated catalog UI. Stop for review before Phase 5 scheduling or intake. See the [catalog evidence](docs/codex-evidence/phase-04-business.md) for verification status.
 
 After approval, use the [MVP scope](docs/12-MVP-Scope.md) and [roadmap](docs/10-DevelopmentRoadmap.md) to pick the smallest demonstrable slice. Surface changes to the booking promise, tenant boundary or MVP scope for owner review.
 

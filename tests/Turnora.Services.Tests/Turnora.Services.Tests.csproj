@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.23" />
+    <ProjectReference Include="../../src/Services/Identity/Turnora.Identity.Api/Turnora.Identity.Api.csproj" />
+    <ProjectReference Include="../../src/Services/Business/Turnora.Business.Api/Turnora.Business.Api.csproj" />
+    <ProjectReference Include="../../src/Services/Queue/Turnora.Queue.Api/Turnora.Queue.Api.csproj" />
+    <ProjectReference Include="../../src/Services/Notification/Turnora.Notification.Api/Turnora.Notification.Api.csproj" />
+    <ProjectReference Include="../../src/Services/Intelligence/Turnora.Intelligence.Api/Turnora.Intelligence.Api.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,78 @@
+/* Layout stays usable before an observer fires and when motion is disabled. */
+.catalog-tools { display: flex; align-items: stretch; gap: .5rem; min-width: 0; }
+.catalog-tools .search { width: auto; min-width: 0; flex: 1; }
+.catalog-tools select, .toggle-nav {
+  color: var(--ink); background: white; border: 1px solid var(--line);
+  border-radius: .6rem; padding: .45rem .65rem; font: inherit; font-size: .85rem;
+}
+.toggle-nav { display: none; }
+.discard-dialog {
+  margin: auto; width: min(26rem, calc(100% - 2rem)); background: white;
+  border: 1px solid var(--line); border-radius: 1rem; padding: 1.6rem;
+  box-shadow: 0 18px 60px #12362b28; color: var(--ink);
+}
+.discard-dialog::backdrop { background: #12342e60; }
+.discard-dialog p { margin: .7rem 0 1.3rem; }
+.pending-icon {
+  display: inline-block; width: 1em; height: 1em; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent;
+}
+.summary strong { font-variant-numeric: tabular-nums; }
+@media (min-width: 851px) {
+  .toggle-nav { display: inline-grid; place-items: center; }
+  .compact { grid-template-columns: 80px minmax(0, 1fr); }
+  .sidebar { overflow: hidden; }
+  .sidebar nav button, .sidebar .brand { white-space: nowrap; }
+  .compact .sidebar .brand { font-size: 0; gap: 0; }
+  .compact .sidebar .ai, .compact .sidebar nav span, .compact .side-foot div { display: none; }
+  .compact .side-label { visibility: hidden; }
+  .compact .toggle-nav .icon { rotate: 180deg; }
+}
+@supports (appearance: base-select) {
+  .catalog-tools select, .catalog-tools select::picker(select) { appearance: base-select; }
+  .catalog-tools select::picker(select) {
+    background: white; border: 1px solid var(--line); border-radius: .6rem; padding: .3rem;
+  }
+  .catalog-tools option { padding: .45rem; border-radius: .35rem; }
+}
+@keyframes arrive { from { opacity: .35; translate: 0 7px; } to { opacity: 1; translate: 0 0; } }
+@keyframes glow { from { opacity: .15; } to { opacity: .55; } }
+@keyframes turn { to { rotate: 1turn; } }
+@keyframes shimmer { from { translate: -100% 0; } to { translate: 100% 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-copy > *, .hero > .art, .revealed article, .signin, .access-art, .work-body,
+  .summary > div, .service-card, .empty, .checklist li, .notice, .invalid {
+    animation: arrive 320ms cubic-bezier(.2,.75,.25,1) backwards;
+  }
+  :is(.hero-copy, .revealed .guide-grid, .summary, .service-grid, .checklist ol) > :nth-child(2) { animation-delay: 45ms; }
+  :is(.hero-copy, .revealed .guide-grid, .summary, .service-grid, .checklist ol) > :nth-child(n+3) { animation-delay: 90ms; }
+  .hero-copy > :nth-child(4), .hero > .art { animation-delay: 130ms; }
+  .hero { position: relative; isolation: isolate; }
+  .hero::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at 65% 45%, #bddcba66, transparent 65%);
+    animation: glow 2s ease-in-out 2 alternate both;
+  }
+  .loading-preview .art { position: relative; overflow: hidden; }
+  .loading-preview .art::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(100deg, transparent 25%, #ffffff54 50%, transparent 75%);
+    animation: shimmer 1.4s ease 3;
+  }
+  .pending-icon { animation: turn .85s linear infinite; }
+  .btn, .service-card { transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease; }
+  .btn:hover:not(:disabled) { transform: translateY(-1px); }
+  .btn:active:not(:disabled), .service-card:active { transform: translateY(1px); }
+  .toggle-nav .icon { transition: rotate 160ms ease; }
+  .workspace { transition: grid-template-columns 180ms ease; }
+  .discard-dialog, .discard-dialog::backdrop, .catalog-tools select::picker(select) {
+    opacity: 0; transition: opacity 140ms ease, display 140ms allow-discrete, overlay 140ms allow-discrete;
+  }
+  .discard-dialog[open], .discard-dialog[open]::backdrop, .catalog-tools select:open::picker(select) { opacity: 1; }
+  @starting-style {
+    .discard-dialog[open], .discard-dialog[open]::backdrop, .catalog-tools select:open::picker(select) { opacity: 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:hover, .service-card:hover { transform: none; }
+}
