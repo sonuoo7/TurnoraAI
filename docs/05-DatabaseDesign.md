@@ -67,3 +67,7 @@ The Phase 4 InitialBusiness migration creates Businesses, Offerings and CommandR
 - Index pending outbox by (nextAttemptAt, eventId) where publishedAt is null. Index notices by (businessId, recipientId, receivedAt, noticeId) for stable pagination.
 
 Enable WAL on local disk, keep write transactions short and use the SQLite online backup facility for a consistent per-service snapshot. For a coordinated demo checkpoint, quiesce writes and drain messaging first. Exercise migrations on a copy of the previous schema and restore into fresh volumes. Retain synthetic history, receipts and inbox markers through the demo. A production retention policy requires separate review. [SQLite WAL documentation](https://www.sqlite.org/wal.html)
+
+## Phase 5 implementation
+
+InitialQueue creates Counters, Visits, Receipts, VisitHistory and Outbox, including the filtered capacity, open-customer, sequence and pending-event indexes above. Open/close are local HH:mm values. Instants are UTC epoch milliseconds. An immediate SQLite transaction allocates a walk-in sequence and records all four intake effects. The provider uses a one-second busy timeout. Queue startup migrates its own store and accepts tenant calendar seeds only from trusted configuration.

@@ -4,7 +4,7 @@ The clock below starts after design approval. One developer owns each slice. Run
 
 Phase 3 delivered Identity. Phase 4 completes the days 4–7 milestone with Business persistence, owner offering creation, tenant sign-in in React, and catalog and checklist screens. Phase 5 begins the days 8–12 booking and intake slice.
 
-The Phase 4 exit demonstration passed on the native stack, including two-tenant Edge verification and responsive screen review. The next milestone requires owner approval. [Phase 4 evidence](codex-evidence/phase-04-business.md)
+The Phase 4 exit demonstration passed on the native stack, including two-tenant Edge verification and responsive screen review. The owner approved days 8–12. Phase 5 delivers calendar and intake. The days 13–16 transitions and board require a new approval. [Phase 4 evidence](codex-evidence/phase-04-business.md)
 
 | Days | Work and dependency | Exit demonstration |
 | --- | --- | --- |

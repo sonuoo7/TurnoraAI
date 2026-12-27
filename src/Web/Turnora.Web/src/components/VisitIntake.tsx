@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Workspace } from './CatalogWorkspace'
+import type { Availability, Visit } from '../services/catalogSession'
+import { Field, Icon, Notice } from './Interface'
+import { PendingIcon } from './Motion'
+
+function clockTime(utc: string, zone: string) {
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: zone }).format(new Date(utc))
+}
+
+export function VisitIntake({ workspace }: { workspace: Workspace }) {
+  const { session, offerings, profile } = workspace
+  const customer = profile.role === 'Customer'
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [availability, setAvailability] = useState<Availability>()
+  const [window, setWindow] = useState('')
+  const [service, setService] = useState(offerings[0]?.offeringId ?? '')
+  const [customerId, setCustomerId] = useState('')
+  const [visit, setVisit] = useState<Visit | null>(null)
+  const [loading, setLoading] = useState(customer)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+  const attempt = useRef<{ body: string; key: string } | undefined>(undefined)
+  const sending = useRef(false)
+  useEffect(() => {
+    if (!customer) return
+    let current = true
+    async function load() {
+      setLoading(true)
+      setError('')
+      setAvailability(undefined)
+      setWindow('')
+      try {
+        const mine = await session.mine()
+        if (!current) return
+        setVisit(mine.visit)
+        if (!mine.visit && date) {
+          const available = await session.windows(date)
+          if (current) setAvailability(available)
+        }
+      } catch (e) { if (current) setError(e instanceof Error ? e.message : 'Could not load your visit.') }
+      finally { if (current) setLoading(false) }
+    }
+    void load()
+    return () => { current = false }
+  }, [customer, session, date, reload])
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (sending.current) return
+    const data = customer ? { offeringId: service, startUtc: window } : { offeringId: service, customerId: customerId.trim() }
+    const body = JSON.stringify(data)
+    if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() }
+    sending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      setVisit(await session.intake(customer, data, attempt.current.key))
+      attempt.current = undefined
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save the visit.') }
+    finally { sending.current = false; setBusy(false) }
+  }
+  if (visit) return <section className="panel editor visit-panel">
+    <p className="kicker">{visit.state === 'Booked' ? 'Arrival reserved' : 'Walk-in registered'}</p>
+    <h2>{visit.offeringSnapshot.name}</h2>
+    {visit.reservedStartUtc && visit.reservedEndUtc
+      ? <p>Arrival window · {new Date(visit.reservedStartUtc).toISOString().slice(0, 10)} · {clockTime(visit.reservedStartUtc, 'UTC')} – {clockTime(visit.reservedEndUtc, 'UTC')} UTC</p>
+      : <p>Checked in and waiting at the counter.</p>}
+    <p>Expected service duration · {visit.offeringSnapshot.durationMinutes} min</p>
+    <div className="checklist"><h3>Preparation checklist</h3>
+      {visit.offeringSnapshot.checklist.length ? <ol>{visit.offeringSnapshot.checklist.map((item, i) =>
+        <li key={i}><span>{i + 1}</span><span>{item}</span></li>)}</ol> : <p>No preparation required.</p>}
+    </div>
+    {!customer && <button className="btn outline" onClick={() => { setVisit(null); setCustomerId('') }}>Register another walk-in</button>}
+  </section>
+  return <form className="panel editor visit-panel" onSubmit={submit} aria-busy={busy || loading}>
+    <div className="section-title"><Icon name="clock" /><h2>{customer ? 'Reserve an arrival window' : 'Register a walk-in'}</h2></div>
+    <p>{customer ? 'Choose when to arrive. Service order begins at physical check-in.' : 'Confirm the customer is present before registering their arrival.'}</p>
+    {customer && <p className="customer-id">Your customer ID · <code>{profile.userId}</code></p>}
+    <Field label="Service">{attrs => <select {...attrs} required value={service} onChange={e => setService(e.target.value)} disabled={busy}>
+      {offerings.map(o => <option key={o.offeringId} value={o.offeringId}>{o.name}</option>)}</select>}</Field>
+    {!offerings.length && <Notice>No services have been added yet.</Notice>}
+    {customer ? <>
+      <Field label="Arrival date">{attrs => <input {...attrs} type="date" value={date} required disabled={busy} onChange={e => {
+        setAvailability(undefined); setWindow(''); setDate(e.target.value)
+      }} />}</Field>
+      {loading && <p role="status">Loading your visit…</p>}
+      {availability && <Field label={'Available arrival windows · ' + availability.zone}>{attrs =>
+        <select {...attrs} required value={window} disabled={busy || !availability.items.length} onChange={e => setWindow(e.target.value)}>
+          <option value="">{availability.items.length ? 'Select an arrival window' : 'No windows available on this date'}</option>
+          {availability.items.map(w => <option key={w.startUtc} value={w.startUtc}>{clockTime(w.startUtc, availability.zone)} – {clockTime(w.endUtc, availability.zone)}</option>)}
+        </select>}</Field>}
+    </> : <Field label="Customer ID" hint="Use the customer ID from their signed-in My visit screen.">{attrs =>
+      <input {...attrs} required pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}" value={customerId} disabled={busy} onChange={e => setCustomerId(e.target.value)} />}</Field>}
+    {error && <Notice error>{error}</Notice>}
+    {customer && error && <button type="button" className="btn outline" onClick={() => setReload(n => n + 1)}>Refresh availability</button>}
+    <button className="btn primary" disabled={loading || busy || !service || (customer && !window)}>
+      {busy ? <PendingIcon /> : <Icon name="check" />}{customer ? 'Book arrival' : 'Confirm walk-in'}
+    </button>
+  </form>
+}

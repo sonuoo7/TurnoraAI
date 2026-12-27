@@ -1,4 +1,6 @@
 export type Offering = { offeringId: string; name: string; durationMinutes: number; checklist: string[] }
+export type Availability = { zone: string; items: { startUtc: string; endUtc: string }[] }
+export type Visit = { visitId: string; state: string; reservedStartUtc: string | null; reservedEndUtc: string | null; offeringSnapshot: Omit<Offering, 'offeringId'> }
 type Pair = { accessToken: string; refreshToken: string; expiresIn: number }
 export type Profile = { email: string; userId: string; businessId: string; role: 'Owner' | 'Operator' | 'Customer' }
 export type Business = { businessId: string; displayName: string }
@@ -12,10 +14,15 @@ async function checked(response: Response) {
   const body = await response.json().catch(() => ({}))
   const messages: Record<string, string> = {
     authentication_failed: 'Sign-in failed or your session has expired.',
+    window_taken: 'Another customer booked this window. Refresh availability to choose another.',
+    visit_open: 'This customer already has an open visit.',
+    invalid_window: 'Select a future window within the next seven calendar dates.',
+    calendar_missing: 'The business calendar has not been configured.',
+    directory_unavailable: 'A required service is temporarily unavailable. Try again.',
     forbidden: 'Your account cannot perform this action.',
     rate_limited: 'Too many attempts. Try again in a minute.',
     invalid_offering: 'Check the service name, duration and preparation items.',
-    not_found: 'The business profile is unavailable. Contact the owner.',
+    not_found: 'The requested record is unavailable in this business.',
     key_reused: 'This request has already been used for different service details.',
   }
   throw new Error(messages[body.code] ?? `Request failed (HTTP ${response.status}). Please try again.`)
@@ -86,6 +93,12 @@ export class CatalogSession {
   async create(input: Omit<Offering, 'offeringId'>, key: string): Promise<Offering> {
     const request = post(input)
     return (await this.request('offerings', { ...request, headers: { ...request.headers, 'Idempotency-Key': key } })).json()
+  }
+  async mine(): Promise<{ visit: Visit | null }> { return (await this.request('visits/mine')).json() }
+  async windows(date: string): Promise<Availability> { return (await this.request('windows?date=' + encodeURIComponent(date))).json() }
+  async intake(customer: boolean, data: { offeringId: string }, key: string): Promise<Visit> {
+    const init = post(data)
+    return (await this.request('visits/' + (customer ? 'bookings' : 'walk-ins'), { ...init, headers: { ...init.headers, 'Idempotency-Key': key } })).json()
   }
   async logout() {
     try { await this.request('auth/logout', { method: 'POST' }) }

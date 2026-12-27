@@ -2,7 +2,7 @@
 
 Turnora AI helps a small service business answer three customer questions before the counter gets busy. What should I bring? When should I arrive? How many checked-in customers are ahead of me?
 
-**Status** — Phase 4 delivers a signed-in service catalog. Owners publish service durations and preparation checklists. Customers and operators can read their business's catalog. [Phase 4 validation](docs/codex-evidence/phase-04-business.md)
+**Status** — Phase 5 adds arrival reservations and walk-in intake to the signed-in service catalog. Owners publish service durations and preparation checklists. Customers and operators can read their business's catalog. [Phase 4 validation](docs/codex-evidence/phase-04-business.md)
 
 The [landing page](http://localhost:5173/) links to [tenant sign-in](http://localhost:5173/catalog). The catalog includes searchable service cards, expected duration and a preparation checklist for each service. Owners also see catalog totals and a creation form. The [screen gallery](docs/codex-evidence/phase-04-business.md#screen-gallery) shows all six screens at desktop, laptop, tablet and mobile sizes.
 
@@ -23,6 +23,7 @@ Run each line in its own PowerShell terminal at the repository root.
 ```powershell
 pwsh -File ./scripts/catalog-demo.ps1 Identity
 pwsh -File ./scripts/catalog-demo.ps1 Business
+pwsh -File ./scripts/catalog-demo.ps1 Queue
 pwsh -File ./scripts/catalog-demo.ps1 Gateway
 pwsh -File ./scripts/catalog-demo.ps1 Web
 ```
@@ -44,7 +45,7 @@ dotnet build Turnora.slnx --no-restore
 dotnet test Turnora.slnx --no-build
 ```
 
-For the catalog, run Identity, Business, Gateway and Web in four terminals. Follow the key and business profile setup below on first startup. The other hosts in the table are independent.
+For the catalog and intake demo, run Identity, Business, Queue, Gateway and Web in five terminals. Follow the key and business profile setup below on first startup. The other hosts in the table are independent.
 
 | Host | Local port | Command |
 | --- | --- | --- |
@@ -130,6 +131,23 @@ npm run dev
 
 Open the [signed-in catalog](http://localhost:5173/catalog) with the business UUID, email and password. The [visit guide](http://localhost:5173/) also links to the catalog. An owner can add a service and its ordered checklist. A customer account created through the existing owner-only Identity endpoint can sign in to view the same services. A page reload requires a new sign-in. Vite forwards relative API requests to the [gateway catalog endpoint](http://localhost:5000/api/v1/offerings), which requires a bearer token. Inspect the direct [Business OpenAPI document](http://localhost:5002/openapi/v1.json) or [Business readiness](http://localhost:5002/health/ready).
 
+### Use the Phase 5 calendar and intake screens
+
+Sign in at [/catalog](http://localhost:5173/catalog). An Owner can create a service if the catalog is empty. A Customer chooses **My visit**, selects a service, date and available arrival window, then chooses **Book arrival**. Reopening My visit shows the stored confirmation and preparation checklist. Bookings reserve arrival only. For walk-in intake, an Owner or Operator opens **Walk-in intake**, selects the service and enters a present customer's UUID. Use a different customer without an open visit to demonstrate both paths. Customers can find their UUID on the My visit intake form or via authenticated GET /api/v1/auth/me. The owner-only registration example below can provision additional synthetic accounts.
+
+The Queue helper provisions the demo tenant with a daily 09:00–17:00 UTC calendar. For a manually configured deployment, set the following variables in the Queue terminal before startup.
+
+```powershell
+$env:Jwt__PublicKeyPath = Join-Path $env:LOCALAPPDATA 'TurnoraAI/identity-keys/public.pem'
+$env:Queue__Counters__0__BusinessId = Read-Host 'Business UUID used at Identity'
+$env:Queue__Counters__0__Zone = 'UTC'
+$env:Queue__Counters__0__Opens = '09:00'
+$env:Queue__Counters__0__Closes = '17:00'
+dotnet run --project src/Services/Queue/Turnora.Queue.Api --launch-profile http
+```
+
+Queue applies its own migration at startup. The optional ConnectionStrings__Queue setting selects its SQLite file. [Queue readiness](http://localhost:5003/health/ready) · [Queue development OpenAPI](http://localhost:5003/openapi/v1.json) · [Phase 5 verification](docs/codex-evidence/phase-05-intake.md)
+
 ### Local customer fixture
 
 For a local customer demonstration, register a synthetic customer through Ocelot after the owner has been provisioned. The following PowerShell commands prompt for credentials, keep the token in memory, and discard the temporary variables after registration. Then sign in at `/catalog` with the new customer account and the same business UUID.
@@ -150,14 +168,14 @@ try {
 
 ### Browser and live API test
 
-Build the solution in Debug, run `npm ci` in the web directory, and stop any development processes listening on 5000, 5001, 5002 and 5173. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
+Build the solution in Debug, run `npm ci` in the web directory, and stop any development processes listening on 5000, 5001, 5002, 5003 and 5173. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm run test:e2e
 ```
 
-With Playwright's Chromium installed, omit the channel setting. The browser test covers sign-in, refresh, owner creation, customer visibility, logout, isolation and a Business restart.
+With Playwright's Chromium installed, omit the channel setting. The Edge scenario also covers walk-in intake, booking contention, cross-tenant and same-tenant subject isolation, and receipt replay after restarting Queue during a Business outage.
 
 ### Optional local broker
 
@@ -195,7 +213,7 @@ tests/                          Turnora.Gateway.Tests and Turnora.Services.Tests
 docs/                           Design baseline and Codex evidence
 ```
 
-Serilog writes structured JSON to the console. Identity and Business each own their SQLite schema and migrations in Infrastructure. Contracts and Messaging are reserved for later cross-service integration.
+Serilog writes structured JSON to the console. Identity, Business and Queue each own their SQLite schema and migrations in Infrastructure. Contracts and Messaging are reserved for later cross-service integration.
 
 ## Review guide
 

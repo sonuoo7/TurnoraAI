@@ -16,3 +16,5 @@ The final Phase 4 review includes 44 passing .NET tests, a passing Edge scenario
 For later entries, record date, task or short prompt excerpt, Codex contribution, what the developer accepted or changed, revision or artifact path, actual verification command and result, and remaining limitations. Attach a redacted screenshot or trace only when it demonstrates the claim. Use relative links. Omit credentials, tokens, private customer data and raw chat exports containing sensitive information.
 
 A booking-race entry, for example, should identify the two simultaneous requests, the observed response counts and the committed rows. Record the result after running the test. Keep competition submission materials local until the owner authorizes sharing.
+
+[Phase 5 calendar and intake](phase-05-intake.md) records the booking and walk-in verification and links to the new screen captures.

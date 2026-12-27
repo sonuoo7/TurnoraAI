@@ -50,3 +50,7 @@ Each database sits on its own named local volume. RabbitMQ has a persistent volu
 Use Serilog structured console logs and OpenTelemetry HTTP, database and messaging spans from every service and gateway. Export via OTLP to a local collector with a local trace viewer. Track request latency, dispatch conflicts, outbox age, retry counts and dead-letter depth. Exclude business and customer IDs from metric dimensions. Record trace context with the outbox entry so the consumer trace can be followed after the original request ends.
 
 Verify the .NET 9/Ocelot package combination, JWT forwarding, hub negotiation and WebSocket reconnect in the first implementation spike. Preferred fallback transport is SignalR long polling through the same authenticated origin.
+
+## Phase 5 boundary
+
+Queue owns the counter calendar, visit creation and recorded intake facts. Customer and staff screens are views within the authenticated catalog workspace. Queue checks the live session on each protected call, including receipt replays. New visits additionally require tenant-bound directory lookups before the write transaction. Existing visit reads and matching receipt replays can continue during a Business outage. Version-one events accumulate in the local outbox for the later publisher.

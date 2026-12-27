@@ -37,3 +37,5 @@ Example payload on first check-in of a booking:
 4. Re-drive parked messages after correcting the cause, preserving the envelope and eventId. Verify one notice per event and reduction in parked depth. Redelivery can reorder versions. Store each distinct notice and display its occurrence time. Live clients fetch current Queue state. A lost SignalR hint heals on poll or reconnect.
 
 Add optional fields within v1 and ignore unknown fields. Introduce a new routing key and separate consumer binding for a breaking schema, with a migration plan to avoid duplicate user notices. Optional IoT observations use a separate namespace and cannot command the queue.
+
+Phase 5 persists the booked and walkedIn envelopes with trace context in Queue's transaction. Delivery and consumer processing remain on the days 17–20 roadmap.

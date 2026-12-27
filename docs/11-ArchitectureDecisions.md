@@ -34,3 +34,7 @@ ADR-01 through ADR-10 are proposed for owner review. ADR-11 records the owner's 
 - The days 4–7 exit demonstration requires browser sign-in and catalog screens. The native demo uses Vite's same-origin proxy and memory-only credentials. Queue work begins after the Phase 4 gate.
 
 A changed decision should record its date, owner, rationale, affected contracts and migration or test implications. Open product questions are recorded in [MVP scope](12-MVP-Scope.md).
+
+## Phase 5 decisions
+
+Use a 09:00–17:00 UTC calendar for the local fixture. A trusted per-tenant configuration may supply another fixed, non-DST zone and daily interval. Begin the seven-date horizon in that zone. Compare UTC instants under the Queue write lock. Staff use an existing customer UUID for intake, verified by Identity. Successful intake receipts live in Queue and replay before repeat directory lookup. The browser retains its command key across same-input retries within the form.

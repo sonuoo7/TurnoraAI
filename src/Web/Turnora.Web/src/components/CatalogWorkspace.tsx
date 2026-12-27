@@ -4,13 +4,15 @@ import { CatalogSession, type Business, type Offering, type Profile } from '../s
 
 import { AnimatedNumber, PendingIcon } from './Motion'
 
+import { VisitIntake } from './VisitIntake'
+
 export type Workspace = {
   session: CatalogSession
   profile: Profile
   business: Business
   offerings: Offering[]
 }
-type View = 'catalog' | 'create' | Offering
+type View = 'catalog' | 'create' | 'intake' | Offering
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not reach Turnora.')
 
 function OfferingForm({
@@ -136,7 +138,8 @@ export function CatalogWorkspace({
     o.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   )
   if (sort === 'duration') filtered.sort((a, b) => a.durationMinutes - b.durationMinutes)
-  const title = view === 'catalog' ? 'Service catalog' : view === 'create' ? 'New service' : view.name
+  const intakeTitle = profile.role === 'Customer' ? 'My visit' : 'Walk-in intake'
+  const title = view === 'intake' ? intakeTitle : view === 'catalog' ? 'Service catalog' : view === 'create' ? 'New service' : view.name
   const nav = (next: View) => {
     setView(next)
     setSuccess('')
@@ -153,7 +156,7 @@ export function CatalogWorkspace({
         <Brand />
         <div className="side-label">Workspace</div>
         <nav id="workspace-nav" aria-label="Workspace navigation">
-          <button aria-label="Catalog" title="Catalog" aria-current={view !== 'create' ? 'page' : undefined} onClick={() => nav('catalog')}>
+          <button aria-label="Catalog" title="Catalog" aria-current={(view === 'catalog' || typeof view === 'object') ? 'page' : undefined} onClick={() => nav('catalog')}>
             <Icon name="grid" /> <span>Catalog</span>
           </button>
           {owner && (
@@ -161,6 +164,9 @@ export function CatalogWorkspace({
               <Icon name="plus" /> <span>New service</span>
             </button>
           )}
+          <button aria-label={intakeTitle} title={intakeTitle} aria-current={view === 'intake' ? 'page' : undefined} onClick={() => nav('intake')}>
+            <Icon name="clock" /> <span>{intakeTitle}</span>
+          </button>
         </nav>
         <div className="side-foot">
           <Icon name="building" />
@@ -199,7 +205,7 @@ export function CatalogWorkspace({
                     : 'Service directory'
                   : view === 'create'
                     ? 'Catalog editor'
-                    : 'Service details'}
+                    : view === 'intake' ? 'Counter arrivals' : 'Service details'}
               </p>
               <h1 ref={heading} tabIndex={-1}>
                 {title}
@@ -220,7 +226,7 @@ export function CatalogWorkspace({
             )}
           </div>
           {success && <Notice>{success}</Notice>}
-          {view === 'create' && owner ? (
+          {view === 'intake' ? <VisitIntake workspace={workspace} /> : view === 'create' && owner ? (
             <OfferingForm
               session={workspace.session}
               onCancel={() => nav('catalog')}

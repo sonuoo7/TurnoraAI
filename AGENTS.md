@@ -1,6 +1,6 @@
 # Working in Turnora AI
 
-The owner authorized Phase 4 Business and its authenticated catalog UI. Stop for review before Phase 5 scheduling or intake. See the [catalog evidence](docs/codex-evidence/phase-04-business.md) for verification status.
+The owner authorized Phase 5 calendar, booking and walk-in intake. Stop for review before committing Phase 5 or starting Phase 6. See the [intake evidence](docs/codex-evidence/phase-05-intake.md) for verification status.
 
 After approval, use the [MVP scope](docs/12-MVP-Scope.md) and [roadmap](docs/10-DevelopmentRoadmap.md) to pick the smallest demonstrable slice. Surface changes to the booking promise, tenant boundary or MVP scope for owner review.
 

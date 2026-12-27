@@ -1,7 +1,7 @@
 #requires -Version 7
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Init','Identity','Business','Gateway','Web','RegisterCustomer','Credentials')]
+    [ValidateSet('Init','Identity','Business','Gateway','Queue','Web','RegisterCustomer','Credentials')]
     [string] $Action
 )
 $ErrorActionPreference = 'Stop'
@@ -26,7 +26,7 @@ if ($Action -eq 'Init') {
         }
         $accounts | Export-Clixml $fixture
     }
-    Write-Output 'Fixture ready. Start Identity, Business, Gateway and Web, then run RegisterCustomer.'
+    Write-Output 'Fixture ready. Start Identity, Business, Queue, Gateway and Web, then run RegisterCustomer.'
     return
 }
 if (!(Test-Path $fixture)) { throw 'Run Init first.' }
@@ -47,6 +47,11 @@ switch ($Action) {
         $env:Business__Profiles__0__DisplayName = 'Turnora Demo Studio'
         $env:ConnectionStrings__Business = 'Data Source=' + (Join-Path $dir 'business.db')
         dotnet run --no-build --project src/Services/Business/Turnora.Business.Api --launch-profile http
+    }
+    'Queue' {
+        $env:Queue__Counters__0__BusinessId = $accounts.BusinessId
+        $env:ConnectionStrings__Queue = 'Data Source=' + (Join-Path $dir 'queue.db')
+        dotnet run --no-build --project src/Services/Queue/Turnora.Queue.Api --launch-profile http
     }
     'Gateway' { dotnet run --no-build --project src/Gateway/Turnora.Gateway --launch-profile http }
     'Web' { Set-Location src/Web/Turnora.Web; npm.cmd run dev }

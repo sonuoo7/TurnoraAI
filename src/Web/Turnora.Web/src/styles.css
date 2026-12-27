@@ -1042,3 +1042,10 @@ h3 {
     scroll-behavior: auto !important;
   }
 }
+.visit-panel { display: grid; gap: 1rem; max-width: 44rem; }
+.visit-panel .field select { width: 100%; min-width: 0; padding: .65rem; background: white; border: 1px solid var(--line); border-radius: .55rem; }
+.customer-id { overflow-wrap: anywhere; color: var(--muted); font-size: .875rem; }
+@media (max-width: 650px) {
+  .sidebar { flex-wrap: wrap; }
+  .sidebar nav { flex-wrap: wrap; }
+}

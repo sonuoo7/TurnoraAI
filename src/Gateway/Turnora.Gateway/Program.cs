@@ -21,6 +21,8 @@ public class Program
         var proxy = ((IApplicationBuilder)app).New();
         await proxy.UseOcelot();
         app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/auth")
+            || context.Request.Path.StartsWithSegments("/api/v1/windows")
+            || context.Request.Path.StartsWithSegments("/api/v1/visits")
             || context.Request.Path.StartsWithSegments("/api/v1/business")
             || context.Request.Path.StartsWithSegments("/api/v1/offerings")
             || (app.Environment.IsDevelopment() && context.Request.Path.StartsWithSegments("/dev/services")), branch =>
