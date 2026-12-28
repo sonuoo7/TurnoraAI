@@ -75,3 +75,31 @@ Enable WAL on local disk, keep write transactions short and use the SQLite onlin
 ## Phase 5 implementation
 
 InitialQueue creates Counters, Visits, Receipts, VisitHistory and Outbox, including the filtered capacity, open-customer, sequence and pending-event indexes above. Open/close are local HH:mm values. Instants are UTC epoch milliseconds. An immediate SQLite transaction allocates a walk-in sequence and records all four intake effects. The provider uses a one-second busy timeout. Queue startup migrates its own store and accepts tenant calendar seeds only from trusted configuration.
+
+## Phase 7 persistence
+
+Queue reuses the existing Outbox columns, primary key and pending-row index. A new row is immediately due (nextAttemptAt = 0). Previously persisted timestamps remain valid. The next due time doubles as an expiring publisher lease. Publishing changes attempts, nextAttemptAt and publishedAt only. No second queue or Queue migration is required.
+
+Notification applies InitialNotices to its own SQLite database on startup. Inbox has primary key (consumer,eventId). Notices uses the source UUID in canonical form as noticeId. The index (businessId,customerId,receivedAt,noticeId) supports protected cursor pagination. Time columns store UTC Unix milliseconds. New event versions append immutable rows, including late arrivals. Receipt order is distinct from visit version order. The API returns occurredAt to the client and never exposes the recipient keys. A restore must keep both Notification tables together.
+
+```mermaid
+erDiagram
+    Inbox ||--|| Notices : "same source UUID and transaction"
+    Inbox {
+        string consumer PK
+        uuid eventId PK
+        long receivedAt
+    }
+    Notices {
+        string noticeId PK
+        uuid businessId
+        uuid customerId
+        uuid visitId
+        int visitVersion
+        string state
+        long occurredAt
+        long receivedAt
+    }
+```
+
+The relationship is logical. Each service migrates and queries its own SQLite file. Preserve the local Data Protection key ring to keep existing customer cursors readable. If a cursor becomes invalid, fetch the first page again.

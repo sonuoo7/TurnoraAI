@@ -20,3 +20,5 @@ A booking-race entry, for example, should identify the two simultaneous requests
 [Phase 6 queue operations](phase-06-queue.md) records the HTTP board, customer tracking and transition validation.
 
 [Phase 5 calendar and intake](phase-05-intake.md) records the booking and walk-in verification and links to the new screen captures.
+
+[Phase 7 live delivery](phase-07-realtime-notifications.md) covers transactional delivery, durable customer notices, authorized hub groups, Edge recovery and responsive screenshots.

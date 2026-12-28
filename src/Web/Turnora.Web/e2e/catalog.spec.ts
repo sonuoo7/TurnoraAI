@@ -1,3 +1,4 @@
+import { HubConnectionBuilder, HttpTransportType, LogLevel } from '@microsoft/signalr'
 import { expect, test } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
@@ -37,9 +38,9 @@ async function removeFixture(dir: string) {
 }
 
 test('two tenants use the real gateway, Identity and durable catalog', async ({ page, request }) => {
-  for (const port of [15000, 15001, 15002, 15003, 15173]) await requireFree(port)
+  for (const port of [15000, 15001, 15002, 15003, 15004, 15173]) await requireFree(port)
   const web = process.cwd()
-  const evidence = resolve(web, '../../../docs/codex-evidence/phase-06-screens')
+  const evidence = resolve(web, '../../../docs/codex-evidence/phase-07-screens')
   await mkdir(evidence, { recursive: true })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.name))
@@ -98,6 +99,23 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
   const src = resolve(web, '../..')
   const dir = await mkdtemp(join(tmpdir(), 'turnora-catalog-'))
   const hosts: ChildProcess[] = []
+  const observers: ReturnType<HubConnectionBuilder['build']>[] = []
+  async function listen(auth: Record<string,string>) {
+    // Untrusted group selectors should be ignored even with valid credentials.
+    const socket = new HubConnectionBuilder()
+      .withUrl('http://localhost:15000/hubs/v1/flow?businessId=' + businessId + '&role=Owner', {
+        headers: { Origin: 'http://localhost:15173' },
+        transport: HttpTransportType.WebSockets,
+        accessTokenFactory: () => auth.Authorization.slice(7),
+      }).configureLogging(LogLevel.None).build()
+    observers.push(socket)
+    const events: string[] = []
+    socket.on('queueChanged', payload => events.push(Object.keys(payload).length ? 'leak' : 'queue'))
+    socket.on('flowChanged', payload => events.push(Object.keys(payload).length ? 'leak' : 'board'))
+    socket.on('visitChanged', payload => events.push('private:' + payload.visitId))
+    await socket.start()
+    return events
+  }
   const businessId = randomUUID()
   const other = randomUUID()
   const password = randomBytes(24).toString('base64url')
@@ -106,7 +124,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
   const gateway = 'http://localhost:15000/api/v1'
   const environment = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([k]) => !/^(identity__|business__|queue__|services__|jwt__|connectionstrings__)/i.test(k),
+      ([k]) => !/^(identity__|business__|queue__|services__|jwt__|connectionstrings__|rabbitmq__|web__|turnora_test_password)/i.test(k),
     ),
   )
   function start(exe: string, args: string[], cwd: string, env = {}) {
@@ -135,13 +153,24 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
       )
       .toBe(200)
   }
+  const live = !!process.env.TURNORA_TEST_PORT
+  const topology = 'edge.' + randomUUID()
+  const broker = live ? {
+    RabbitMQ__Enabled: 'true', RabbitMQ__Host: '127.0.0.1',
+    RabbitMQ__User: process.env.TURNORA_TEST_USER, RabbitMQ__Password: process.env.TURNORA_TEST_PASSWORD,
+    RabbitMQ__Port: process.env.TURNORA_TEST_PORT, RabbitMQ__Queue: topology,
+    RabbitMQ__Exchange: topology + '.events', RabbitMQ__PollMilliseconds: '100',
+  } : { RabbitMQ__Enabled: 'false' }
+  const notification = () => backend('Services/Notification', 'Turnora.Notification.Api', 15004, {
+    ConnectionStrings__Notification: 'Data Source=' + join(dir, 'notice.db'), ...broker,
+  })
   function backend(path: string, name: string, port: number, extra = {}, contentRoot?: string) {
     const cwd = join(src, path, name)
     return start(
       'dotnet',
       [join(cwd, 'bin', process.env.TURNORA_TEST_CONFIGURATION ?? 'Debug', 'net9.0', name + '.dll'), '--urls', 'http://localhost:' + port],
       contentRoot ?? cwd,
-      { Services__Identity: 'http://localhost:15001', Services__Business: 'http://localhost:15002', ASPNETCORE_ENVIRONMENT: 'Development', Jwt__PublicKeyPath: publicKey, ...extra },
+      { Web__Origin: 'http://localhost:15173', Services__Identity: 'http://localhost:15001', Services__Business: 'http://localhost:15002', ASPNETCORE_ENVIRONMENT: 'Development', Jwt__PublicKeyPath: publicKey, ...extra },
     )
   }
   function business(provision = true) {
@@ -186,10 +215,13 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
       Identity__Bootstrap__2__Role: 'Operator',
     })
     const queue = () => backend('Services/Queue', 'Turnora.Queue.Api', 15003, {
-      ConnectionStrings__Queue: 'Data Source=' + join(dir, 'queue.db'),
+      ...broker, ConnectionStrings__Queue: 'Data Source=' + join(dir, 'queue.db'),
       Queue__Counters__0__BusinessId: businessId,
       Queue__Counters__1__BusinessId: other,
     })
+    let notifier = notification()
+    await ready(notifier, 'http://localhost:15004/health/ready')
+    if (live) await ready(notifier, 'http://localhost:15004/health/broker')
     const firstQueue = queue()
     const firstBusiness = business()
     const config = JSON.parse(await readFile(join(src, 'Gateway/Turnora.Gateway/ocelot.json'), 'utf8'))
@@ -206,6 +238,9 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
       ready(vite, 'http://localhost:15173/catalog'),
     ])
     expect((await request.get(gateway + '/offerings')).status()).toBe(401)
+    expect((await request.get(gateway + '/notifications')).status()).toBe(401)
+    expect((await request.get('http://localhost:15003/health/outbox')).status()).toBe(200)
+    expect((await request.post('http://localhost:15000/hubs/v1/flow/negotiate')).status()).toBe(401)
     const spec = await (await request.get('http://localhost:15002/openapi/v1.json')).json()
     expect(spec.paths['/api/v1/offerings'].post.security).toEqual([{ Bearer: [] }])
     const login = await request.post(gateway + '/auth/token', {
@@ -425,6 +460,16 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     const arrivalHeaders = {Authorization:'Bearer '+(await arrival.json()).accessToken}
     expect((await request.get(visitUrl, {headers:arrivalHeaders})).status()).toBe(404)
     expect((await (await request.get(gateway+'/visits/mine', {headers:arrivalHeaders})).json()).visit.state).toBe('Waiting')
+    const inbox = async (auth: Record<string,string>) => {
+      const response = await request.get(gateway + '/notifications', {headers:auth})
+      expect(response.status()).toBe(200)
+      return (await response.json()).items as {visitId:string; visitVersion:number; state:string}[]
+    }
+    expect((await request.get(gateway + '/notifications',{headers})).status()).toBe(403)
+    if (live) {
+      await expect.poll(async () => (await inbox(customerHeaders)).map(i => i.visitId), {timeout:15000}).toEqual([booked.visitId])
+      expect((await inbox(arrivalHeaders)).map(i => i.visitId)).toEqual([(await (await request.get(gateway+'/visits/mine', {headers:arrivalHeaders})).json()).visit.visitId])
+    }
     const secondOwner = await request.post(gateway+'/auth/token',{data:{businessId:other,login:'second@example.test',password}})
     const foreignHeaders = {Authorization:'Bearer '+(await secondOwner.json()).accessToken, 'Idempotency-Key':randomUUID()}
     expect((await request.get(visitUrl, {headers:foreignHeaders})).status()).toBe(404)
@@ -456,7 +501,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     // Advance only Queue's business clock to the actual booked window. JWT time stays real.
     async function queueAt(instant: string) {
       const host = backend('../tests', 'Turnora.Queue.BrowserHost', 15003, {
-        TestInstant: instant, ConnectionStrings__Queue: 'Data Source=' + join(dir, 'queue.db'),
+        TestInstant: instant, ...broker, ConnectionStrings__Queue: 'Data Source=' + join(dir, 'queue.db'),
       })
       await ready(host, 'http://localhost:15003/health/ready')
       return host
@@ -487,10 +532,26 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     expect((await command('/queue/dispatch',customerHeaders)).status()).toBe(403)
     expect((await command('/queue/dispatch',foreignHeaders)).status()).toBe(409)
 
+    if (live) {
+      const winner = race.findIndex(r => r.status() === 201)
+      await expect.poll(async () => (await inbox(competitors[winner])).length, {timeout:15000}).toBe(1)
+      expect(await inbox(competitors[1-winner])).toEqual([])
+      const notices = await Promise.all([listen(headers), listen(arrivalHeaders), listen(customerHeaders), listen(foreignHeaders)])
+      await page.getByRole('button', {name:'Refresh queue'}).click()
+      await expect(page.locator('.link-Live')).toBeVisible()
+      expect((await command(target+'/check-in', headers, 1)).status()).toBe(200)
+      await expect.poll(() => notices[2].length, {timeout:10000}).toBe(2)
+      await expect.poll(() => notices[0].length).toBe(1)
+      await expect.poll(() => notices[1].length).toBe(1)
+      expect(notices).toEqual([['board'],['queue'],['queue','private:'+booked.visitId],[]])
+      await Promise.all(observers.map(socket => socket.stop()))
+    } else {
     await page.getByRole('button', {name:'Refresh queue'}).click()
     await page.getByRole('button', { name: 'Confirm check-in' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
-    await expect(page.getByText('Token 2 · Device consultation')).toBeVisible()
+    }
+    await expect(page.getByText('Token 2 · Device consultation')).toBeVisible({timeout:8000})
+    await expect(page.locator('.link-Live')).toBeVisible({ timeout: 12000 })
     await inspect('queue-board')
     const activeCommand = page.waitForResponse(r => r.url().endsWith('/queue/dispatch') && r.status() === 200)
     await page.getByRole('button', { name: 'Call next and start service' }).click()
@@ -510,19 +571,79 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     await expect(page.getByText('1 ahead', { exact: true })).toBeVisible()
     await expect(page.getByText('Token 2', {exact:true})).toBeVisible()
     await expect(page.getByText('Estimated wait · ' + firstActive.offeringSnapshot.durationMinutes + ' min', {exact:true})).toBeVisible()
+    await expect(page.locator('.link-Live')).toBeVisible({timeout:12000})
     await inspect('queue-tracker')
     expect((await command('/visits/'+firstActive.visitId+'/complete', headers, firstActive.version)).status()).toBe(200)
     const next = await command('/queue/dispatch', headers)
     expect(next.status()).toBe(200)
     expect((await next.json()).visitId).toBe(booked.visitId)
-    await page.clock.fastForward(16000)
-    await expect(page.getByText('In service', { exact: true })).toBeVisible()
+    if (!live) await page.clock.fastForward(16000)
+    await expect(page.locator('.flow-status')).toHaveText('In service', {timeout:9000})
+    if (live) {
+      await expect.poll(async () => (await inbox(customerHeaders)).map(i => i.visitVersion).sort()).toEqual([1,2,3])
+      await page.getByText('Recent visit updates').click()
+      await expect(page.locator('.visit-history li')).toHaveCount(3, {timeout:18000})
+    }
     await inspect('at-counter')
     await page.getByRole('button', { name:'Sign out' }).click()
     await signIn('staff@example.test', businessId)
     await page.getByRole('button', { name:'Queue board' }).click()
-    await page.getByRole('button', { name:'Complete service' }).click()
-    await page.getByRole('dialog').getByRole('button', {name:'Confirm',exact:true}).click()
+    await expect(page.locator('.link-Live')).toBeVisible()
+    if (live) {
+      // With an external disposable broker controller, pause AMQP across the commit.
+      // The browser test never issues administrative broker commands.
+      const outage = process.env.TURNORA_TEST_OUTAGE
+      const brokerStatus = async () => (await request.get('http://localhost:15003/health/broker')).status()
+      if (outage) {
+        await expect.poll(brokerStatus, {timeout:15000}).toBe(200)
+        console.info('Pause the disposable AMQP fixture now.')
+        await expect.poll(brokerStatus, {timeout:45000}).toBe(503)
+      }
+      await stop(notifier)
+      await expect(page.locator('.link-Reconnecting, .link-Polling')).toBeVisible()
+      const completed = await command(target+'/complete', headers, 3)
+      expect(completed.status()).toBe(200)
+      if (outage) {
+        expect(await brokerStatus()).toBe(503)
+        const subject = race.findIndex(r => r.status() === 409)
+        const actor = competitors[subject]
+        const customerId = (await (await request.get(gateway+'/auth/me',{headers:actor})).json()).userId
+        const visitIds: string[] = []
+        for (let i = 0; i < 10; i++) {
+          const walk = await request.post(gateway+'/visits/walk-ins', {
+            headers:{...foreignHeaders,'Idempotency-Key':randomUUID()},
+            data:{customerId, offeringId:raceInput.offeringId},
+          })
+          expect(walk.status()).toBe(201)
+          const visit = await walk.json()
+          visitIds.push(visit.visitId)
+          expect((await command('/visits/'+visit.visitId+'/cancel',actor,1)).status()).toBe(200)
+        }
+        expect(await brokerStatus()).toBe(503)
+        console.info('Outbox backlog ready for broker recovery.')
+        await expect.poll(brokerStatus, {timeout:90000}).toBe(200)
+        notifier = notification()
+        await ready(notifier, 'http://localhost:15004/health/ready')
+        await expect.poll(async () => (await inbox(actor)).length, {timeout:55000}).toBe(20)
+        const recovered = await inbox(actor)
+        for (const id of visitIds)
+          expect(recovered.filter(i => i.visitId === id).map(i => i.visitVersion).sort()).toEqual([1,2])
+        console.info('Recovered 20 visit versions across ten visits.')
+      }
+      await page.clock.fastForward(16000)
+      await expect(page.getByRole('heading', { name:'Closed today 2' })).toBeVisible()
+      if (!outage) {
+        notifier = notification()
+        await ready(notifier, 'http://localhost:15004/health/ready')
+      }
+      await page.clock.fastForward(12000)
+      await expect(page.locator('.link-Live')).toBeVisible({ timeout:15000 })
+      await expect.poll(async () => (await inbox(customerHeaders)).map(i => i.visitVersion).sort(), {timeout:12000}).toEqual([1,2,3,4])
+      await expect.poll(async () => (await (await request.get('http://localhost:15003/health/outbox')).json()).oldestPendingSeconds).toBe(0)
+    } else {
+      await page.getByRole('button', { name:'Complete service' }).click()
+      await page.getByRole('dialog').getByRole('button', {name:'Confirm',exact:true}).click()
+    }
     await expect(page.getByRole('heading', { name:'Closed today 2' })).toBeVisible()
     await inspect('closed-today')
 
@@ -536,17 +657,40 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     const newWalkIn = await request.post(gateway+'/visits/walk-ins', {headers:{...headers,'Idempotency-Key':randomUUID()},
       data:{customerId:booked.customerId,offeringId:offering.offeringId}})
     expect(newWalkIn.status()).toBe(201)
+    if (live) {
+      await expect(page.getByRole('heading', {name:'Waiting 1'})).toBeVisible({timeout:9500})
+      const winnerIndex = race.findIndex(r => r.status() === 201)
+      await expect.poll(async () => (await inbox(competitors[winnerIndex])).map(n => n.state).sort(),{timeout:13000}).toEqual(['Booked','NoShow'])
+    }
     await page.getByRole('button', {name:'Sign out'}).click()
     await signIn('customer@example.test', businessId)
     await page.getByRole('button', {name:'My visit'}).click()
     await page.getByRole('button', {name:'Cancel visit'}).click()
     await page.getByRole('dialog').getByRole('button', {name:'Go back'}).click()
-    await expect(page.getByText('Waiting', {exact:true})).toBeVisible()
+    await expect(page.locator('.flow-status').filter({hasText:'Waiting'})).toBeVisible()
     await page.getByRole('button', {name:'Cancel visit'}).click()
     await page.getByRole('dialog').getByRole('button', {name:'Confirm', exact:true}).click()
-    await expect(page.getByText('Cancelled', {exact:true})).toBeVisible()
+    await expect(page.locator('.flow-status').filter({hasText:'Cancelled'})).toBeVisible()
+    if (live) {
+      await expect.poll(async () => (await inbox(customerHeaders)).length, {timeout:18000}).toBe(6)
+      await page.getByText('Recent visit updates').click()
+      await expect(page.locator('.visit-history li')).toHaveCount(6,{timeout:18000})
+      await expect(page.locator('.visit-history li strong').filter({hasText:'Completed'})).toHaveCount(1)
+      const firstPage = await (await request.get(gateway+'/notifications?limit=1', {headers:customerHeaders})).json()
+      const cursor = encodeURIComponent(firstPage.nextCursor)
+      expect((await request.get(gateway+'/notifications?cursor='+cursor,{headers:arrivalHeaders})).status()).toBe(400)
+      expect((await request.get(gateway+'/notifications?cursor='+cursor,{headers:customerHeaders})).status()).toBe(200)
+    }
+    const negotiate = 'http://localhost:15000/hubs/v1/flow/negotiate?negotiateVersion=1'
+    expect((await request.post(negotiate,{headers:{...customerHeaders,Origin:'https://invalid.example'}})).status()).toBe(403)
+    expect((await request.post(gateway+'/auth/logout', {headers:customerHeaders})).status()).toBe(204)
+    expect((await request.get(gateway+'/notifications',{headers:customerHeaders})).status()).toBe(401)
+    expect((await request.post(negotiate,{headers:customerHeaders})).status()).toBe(401)
+    await expect(listen(customerHeaders)).rejects.toThrow()
+    expect((await request.get('http://localhost:15004/api/v1/notifications/',{headers:customerHeaders})).status()).toBe(401)
     expect(errors).toEqual([])
   } finally {
+    await Promise.all(observers.map(socket => socket.stop()))
     for (const child of hosts.reverse()) await stop(child)
     await removeFixture(dir)
   }

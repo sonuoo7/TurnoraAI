@@ -17,10 +17,23 @@ public class Program
 
         var app = builder.Build();
         app.UseApiErrors();
+        app.UseFlowSockets();
+        app.UseAuthentication();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/hubs/v1/flow") && context.User.Identity?.IsAuthenticated != true)
+            {
+                context.Response.StatusCode = 401;
+                return;
+            }
+            await next();
+        });
         app.MapTurnoraEndpoints();
         var proxy = ((IApplicationBuilder)app).New();
         await proxy.UseOcelot();
-        app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/auth")
+        app.UseWhen(context => context.Request.Path.StartsWithSegments("/hubs/v1/flow")
+            || context.Request.Path.StartsWithSegments("/api/v1/notifications")
+            || context.Request.Path.StartsWithSegments("/api/v1/auth")
             || context.Request.Path.StartsWithSegments("/api/v1/queue")
             || context.Request.Path.StartsWithSegments("/api/v1/windows")
             || context.Request.Path.StartsWithSegments("/api/v1/visits")

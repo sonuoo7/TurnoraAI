@@ -37,6 +37,14 @@ public static class BearerSecurity
             };
             options.Events = new JwtBearerEvents
             {
+                OnMessageReceived = context =>
+                {
+                    var request = context.Request;
+                    if (request.Path == "/hubs/v1/flow" && context.HttpContext.WebSockets.IsWebSocketRequest
+                        && request.Query.TryGetValue("access_token", out var token) && token.Count == 1)
+                        context.Token = token[0];
+                    return Task.CompletedTask;
+                },
                 OnTokenValidated = context =>
                 {
                     foreach (var type in new[] { "sub", "business_id", "sid", "jti" })

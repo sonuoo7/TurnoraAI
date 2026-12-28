@@ -1,6 +1,6 @@
 # Working in Turnora AI
 
-The owner authorized Phase 6 staff-confirmed check-in, FIFO dispatch, transitions, estimates and HTTP queue views. Stop for review before committing Phase 6 or starting Phase 7. See the [queue evidence](docs/codex-evidence/phase-06-queue.md).
+The owner approved Phase 7 outbox publishing, RabbitMQ, durable in-app updates and authenticated SignalR. Stop for review before committing Phase 7 or starting Phase 8. See the [delivery evidence](docs/codex-evidence/phase-07-realtime-notifications.md). See the [queue evidence](docs/codex-evidence/phase-06-queue.md).
 
 After approval, use the [MVP scope](docs/12-MVP-Scope.md) and [roadmap](docs/10-DevelopmentRoadmap.md) to pick the smallest demonstrable slice. Surface changes to the booking promise, tenant boundary or MVP scope for owner review.
 

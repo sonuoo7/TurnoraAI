@@ -42,3 +42,9 @@ The existing check-in sequence is both the FIFO ordering key and the customer-vi
 ## Phase 5 decisions
 
 Use a 09:00–17:00 UTC calendar for the local fixture. A trusted per-tenant configuration may supply another fixed, non-DST zone and daily interval. Begin the seven-date horizon in that zone. Compare UTC instants under the Queue write lock. Staff use an existing customer UUID for intake, verified by Identity. Successful intake receipts live in Queue and replay before repeat directory lookup. The browser retains its command key across same-input retries within the form.
+
+## Phase 7 decisions
+
+**ADR-Phase7 · Confirmed outbox delivery and durable notices.** Queue owns the same SQLite transaction as before. A local database lease and confirmed, mandatory AMQP publication allow recovery without holding a write lock on a network call. Exactly one notice per consumer/event is enforced in Notification's transaction. AMQP delivery is at least once. The native demo uses durable quorum queues on a single RabbitMQ node. This supports restart recovery but provides no replica redundancy.
+
+**ADR-Phase7 · HTTP reconciliation.** The gateway proxies negotiation and WebSockets to one SignalR instance. Clients use the existing serialized access-token rotation, authorized HTTP reads, reconnect and visibility refresh, and a 15-second fallback. A delayed lower visit version cannot roll the board back by applying a hint. The service never accepts a queue command over the hub. Delivery is in-app only.

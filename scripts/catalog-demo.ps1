@@ -1,7 +1,7 @@
 #requires -Version 7
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Init','Identity','Business','Gateway','Queue','Web','RegisterCustomer','Credentials')]
+    [ValidateSet('Init','Identity','Business','Gateway','Queue','Notification','Web','RegisterCustomer','Credentials')]
     [string] $Action,
     [ValidateSet('Debug','Release')]
     [string] $Configuration = 'Debug'
@@ -28,7 +28,7 @@ if ($Action -eq 'Init') {
         }
         $accounts | Export-Clixml $fixture
     }
-    Write-Output 'Fixture ready. Start Identity, Business, Queue, Gateway and Web, then run RegisterCustomer.'
+    Write-Output 'Fixture ready. Start Identity, Business, Queue, Notification, Gateway and Web, then run RegisterCustomer.'
     return
 }
 if (!(Test-Path $fixture)) { throw 'Run Init first.' }
@@ -54,6 +54,10 @@ switch ($Action) {
         $env:Queue__Counters__0__BusinessId = $accounts.BusinessId
         $env:ConnectionStrings__Queue = 'Data Source=' + (Join-Path $dir 'queue.db')
         dotnet run --no-build --configuration $Configuration --project src/Services/Queue/Turnora.Queue.Api --launch-profile http
+    }
+    'Notification' {
+        $env:ConnectionStrings__Notification = 'Data Source=' + (Join-Path $dir 'notification.db')
+        dotnet run --no-build --configuration $Configuration --project src/Services/Notification/Turnora.Notification.Api --launch-profile http
     }
     'Gateway' { dotnet run --no-build --configuration $Configuration --project src/Gateway/Turnora.Gateway --launch-profile http }
     'Web' { Set-Location src/Web/Turnora.Web; npm.cmd run dev }

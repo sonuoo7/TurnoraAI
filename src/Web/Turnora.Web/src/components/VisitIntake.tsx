@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Workspace } from './CatalogWorkspace'
 import type { Availability, Visit } from '../services/catalogSession'
 import { Field, Icon, Notice } from './Interface'
-import { CustomerTracker } from './QueueFlow'
+import { LiveBadge, useFlow } from './LiveFlow'
+import { CustomerTracker, VisitHistory } from './QueueFlow'
 import { PendingIcon } from './Motion'
 
 function clockTime(utc: string, zone: string) {
@@ -46,21 +47,24 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
     void load()
     return () => { current = false }
   }, [customer, session, date, reload])
+  const discoverVisit = useCallback(async () => {
+    if (sending.current || visit) return
+    try {
+      const mine = await session.mine()
+      if (mine.visit && !sending.current) setVisit(previous => previous ?? mine.visit)
+    } catch (error) { setError(error instanceof Error ? error.message : 'Could not check for a visit.') }
+  }, [session, visit])
+  const connection = useFlow(session, discoverVisit, customer && !visit)
   // Staff can register a walk-in while the customer is reading the arrival form.
   useEffect(() => {
     if (!customer || visit) return
-    let current = true
-    async function discover() {
-      if (document.hidden || sending.current) return
-      try {
-        const mine = await session.mine()
-        if (current && mine.visit) setVisit(mine.visit)
-      } catch (e) { if (current) setError(e instanceof Error ? e.message : 'Could not check for a visit.') }
+    function discover() {
+      if (!document.hidden) void discoverVisit()
     }
     const timer = globalThis.setInterval(discover, 15000)
     document.addEventListener('visibilitychange', discover)
-    return () => { current = false; globalThis.clearInterval(timer); document.removeEventListener('visibilitychange', discover) }
-  }, [customer, session, visit])
+    return () => { globalThis.clearInterval(timer); document.removeEventListener('visibilitychange', discover) }
+  }, [customer, discoverVisit, visit])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -94,6 +98,7 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
   return <form className="panel editor visit-panel" onSubmit={submit} aria-busy={busy || loading}>
     <div className="section-title"><Icon name="clock" /><h2>{customer ? 'Reserve an arrival window' : 'Register a walk-in'}</h2></div>
     <p>{customer ? 'Choose when to arrive. Service order begins at physical check-in.' : 'Confirm the customer is present before registering their arrival.'}</p>
+    {customer && <><LiveBadge state={connection} /><VisitHistory session={session} /></>}
     {customer && <p className="customer-id">Your customer ID · <code>{profile.userId}</code></p>}
     <Field label="Service">{attrs => <select {...attrs} required value={service} onChange={e => setService(e.target.value)} disabled={busy}>
       {offerings.map(o => <option key={o.offeringId} value={o.offeringId}>{o.name}</option>)}</select>}</Field>

@@ -49,8 +49,40 @@ Each database sits on its own named local volume. RabbitMQ has a persistent volu
 
 Use Serilog structured console logs and OpenTelemetry HTTP, database and messaging spans from every service and gateway. Export via OTLP to a local collector with a local trace viewer. Track request latency, dispatch conflicts, outbox age, retry counts and dead-letter depth. Exclude business and customer IDs from metric dimensions. Record trace context with the outbox entry so the consumer trace can be followed after the original request ends.
 
-Verify the .NET 9/Ocelot package combination, JWT forwarding, hub negotiation and WebSocket reconnect in the first implementation spike. Preferred fallback transport is SignalR long polling through the same authenticated origin.
+Phase 7 verified JWT forwarding, negotiation and WebSocket reconnection through Ocelot. The HTTP queue reader works independently when a socket cannot be established. Long polling through SignalR remains outside this release.
 
 ## Phase 5 boundary
 
 Queue owns the counter calendar, visit creation and recorded intake facts. Customer and staff screens are views within the authenticated catalog workspace. Queue checks the live session on each protected call, including receipt replays. New visits additionally require tenant-bound directory lookups before the write transaction. Existing visit reads and matching receipt replays can continue during a Business outage. Version-one events accumulate in the local outbox for the later publisher.
+
+## Phase 7 delivery path
+
+The local deployment runs one Queue writer and one Notification instance. RabbitMQ carries durable events. SignalR carries short-lived hints. The application reads the queue and estimates through the existing Queue HTTP API in all connection states.
+
+```mermaid
+sequenceDiagram
+    participant Q as Queue
+    participant O as Queue SQLite
+    participant R as RabbitMQ
+    participant N as Notification
+    participant D as Notification SQLite
+    participant G as Ocelot
+    participant W as Browser
+    Q->>O: Commit visit, history, receipt and VisitChanged
+    Q-->>G: Command response
+    Q->>O: Claim due event
+    Q->>R: Mandatory persistent publish
+    R-->>Q: Publisher confirm
+    Q->>O: Mark published if lease still owned
+    R->>N: Unacknowledged delivery
+    N->>D: Commit consumer marker and private notice
+    N-->>G: Authorized group invalidation
+    G-->>W: WebSocket hint
+    N->>R: Acknowledge
+    W->>G: Authenticated visit or board GET
+    G->>Q: Read current Queue state
+    W->>G: Customer inbox GET
+    G->>N: List by business and subject
+```
+
+The browser uses WebSockets through the same origin and Ocelot. Authenticated HTTP polling supplies fallback and periodic reconciliation. One Notification host owns all hub connections. Adding hosts would require an approved fan-out strategy. The broker can be offline while Queue commits commands. See [delivery behavior](07-EventContracts.md).

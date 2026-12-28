@@ -4,5 +4,8 @@ import tailwind from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwind()],
-  server: { host: 'localhost', port: 5173, strictPort: true, proxy: { '/api/v1': 'http://localhost:5000' } },
+  server: { host: 'localhost', port: 5173, strictPort: true, proxy: {
+    '/api/v1': 'http://localhost:5000',
+    '/hubs/v1/flow': { target: 'http://localhost:5000', ws: true },
+  } },
 })

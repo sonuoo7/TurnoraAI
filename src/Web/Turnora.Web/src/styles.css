@@ -1050,6 +1050,20 @@ h3 {
   .sidebar nav { flex-wrap: wrap; }
 }
 .flow-layout { display: grid; gap: 1rem; }
+.flow-link { display: inline-flex; align-items: center; gap: .42rem; color: #81530c; font-size: .8rem; font-weight: 650; }
+.flow-link::before { content: ''; background: currentColor; width: .48rem; height: .48rem; border-radius: 50%; }
+.flow-update { position: fixed; right: 1rem; bottom: 1rem; z-index: 5; max-width: calc(100vw - 2rem); pointer-events: none; box-shadow: 0 4px 16px #132a2014; border-radius: .45rem; color: #20583c; font-size: .87rem; font-weight: 650; border-left: 3px solid #37845c; padding: .55rem .85rem; background: #f0f7f3; }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-update { animation: arrive .23s ease-out; }
+}
+.link-Live { color: #206247; }
+.visit-history { font-size: .9rem; border-top: 1px solid var(--line); padding: .85rem 0; }
+.visit-history summary { cursor: pointer; font-weight: 650; }
+.visit-history li { padding-top: .55rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-link { transition: color .25s ease; }
+  .flow-row, .visit-history[open] ol { animation: arrive .2s ease-out; }
+}
 .flow-toolbar, .flow-heading, .flow-row, .flow-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .flow-toolbar, .flow-heading, .flow-row { justify-content: space-between; }
 .flow-section, .flow-skeleton { padding: clamp(1rem, 2.5vw, 1.8rem); }

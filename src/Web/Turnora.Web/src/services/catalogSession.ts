@@ -83,6 +83,18 @@ export class CatalogSession {
     return this.rotation
   }
 
+  readonly visitUpdates = new EventTarget()
+
+  async flowToken() {
+    if (this.closed) throw new Error('Please sign in again.')
+    if (Date.now() + 5000 >= this.expiresAt) await this.renew()
+    return this.pair.accessToken
+  }
+
+  async notifications(): Promise<{ items: { noticeId: string; visitId: string; visitVersion: number; state: Visit['state']; occurredAt: string }[] }> {
+    return (await this.request('notifications')).json()
+  }
+
   private async request(path: string, init: RequestInit = {}) {
     if (this.closed) throw new Error('Please sign in again.')
     if (Date.now() + 5000 >= this.expiresAt) await this.renew()

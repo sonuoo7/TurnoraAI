@@ -83,3 +83,9 @@ sequenceDiagram
   N-->>C: Best-effort change hint via hub
   C->>G: Read own authoritative visit
 ```
+
+## Phase 7 workers and refresh
+
+OutboxPublisher selects due pending events, takes a 45-second lease by comparing the current attempt number and due time, then sends outside the SQLite transaction. Completion updates match both lease and incremented attempt. A failure reschedules that row. Shutdown or crash leaves a lease eligible for reclamation after expiry. The AMQP channel has one owner and reconnects with fresh topology and confirm tracking.
+
+NoticeConsumer pulls bounded batches with explicit acknowledgements. NoticeDb.Record commits the inbox and immutable customer notice before FlowHints addresses any group. Live send failure does not roll back history. A duplicate marker skips both insertion and fan-out. NoticeQuery reads only the two authenticated dimensions before pagination. The UI fetches estimates even when a hint concerns another customer, since a counter change can affect everyone in line.

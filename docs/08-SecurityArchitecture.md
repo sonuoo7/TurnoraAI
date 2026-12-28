@@ -30,3 +30,11 @@ Treat account logins, customer IDs, appointment times and notice content as priv
 Inject secrets through local untracked configuration or mounted files with user-restricted access. Keep real data out of demo databases, backups and competition evidence. Access to the host or its volumes is privileged. Multi-host transport security, operational key rotation, emergency token revocation and production data retention require design before onboarding real customers.
 
 If Intelligence is approved, enforce business scope before retrieval, restrict sources to owner-approved preparation material, label generated advice and link its source. Give the model no queue commands. If IoT is approved, authenticate each simulated device, authorize its topic and resolve the business from a server-held binding. Neither optional profile receives tokens that grant operator access.
+
+## Phase 7 connection boundary
+
+The allowed origin is an exact, configured value at Gateway and Notification. Ocelot checks authentication before negotiation and upgrade. Notification validates the same credentials independently, checks the active session with Identity for negotiation, connection and inbox reads, and closes sockets at bearer expiry. Reconnect rebuilds membership from the verified business_id, role and sub claims. Only the customer group scoped to both business and subject receives a visit identifier. Operator and tenant-wide estimate groups receive empty hints. The hub exposes no group-selection RPC.
+
+The client clears its in-memory session on sign-out and stops the hub on unmount. Remote revocation is checked on new connections and HTTP reads. An already open, independently revoked socket can receive hints until access expiry. Treat WebSocket URLs and negotiation responses as sensitive. Disable query logging in every hosting layer, including reverse proxies and diagnostic captures. Use TLS outside the synthetic loopback demo.
+
+Restrict AMQP to a private virtual host. The local single-machine fixture uses a trusted account for both processes. Separate service accounts should allow the exact topology declarations, bindings, confirms and retry destinations. Only Queue needs write access to the visit exchange. Do not permit untrusted publishers or expose parked bodies to the browser.

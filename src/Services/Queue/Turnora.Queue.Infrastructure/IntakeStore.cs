@@ -101,7 +101,7 @@ public sealed partial class IntakeStore(QueueDb db, TimeProvider clock) : IIntak
             data = new { row.CustomerId, previousState, row.State, action } };
         db.Outbox.Add(new PendingEvent { EventId = eventId, BusinessId = tenant, VisitId = row.VisitId,
             Version = row.Version, Body = JsonSerializer.Serialize(envelope, Json), TraceParent = Activity.Current?.Id,
-            TraceState = Activity.Current?.TraceStateString, NextAttemptAt = time });
+            TraceState = Activity.Current?.TraceStateString, NextAttemptAt = 0 });
         db.Receipts.Add(new CommandReceipt { BusinessId = tenant, ActorId = actor, Key = key,
             Operation = action, Fingerprint = fingerprint, Body = JsonSerializer.Serialize(visit, Json),
             Status = status, ETag = $"\"{row.Version}\"", CreatedAt = time });

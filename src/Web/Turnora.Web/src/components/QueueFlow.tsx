@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CatalogSession, FlowAction, Visit } from '../services/catalogSession'
 import { Icon, Notice } from './Interface'
+import { LiveBadge, useFlow } from './LiveFlow'
 import { PendingIcon } from './Motion'
 
 const states = { Booked: 'Arrival reserved', Waiting: 'Waiting', InService: 'In service', Completed: 'Completed', Cancelled: 'Cancelled', NoShow: 'No-show' }
@@ -81,6 +82,33 @@ function Confirmation({ command }: { command: ReturnType<typeof useQueueAction> 
   </dialog>
 }
 
+export function VisitHistory({ session }: { session: CatalogSession }) {
+  const read = useCallback(() => session.notifications(), [session])
+  const { data, error, refresh, loading } = useQueueRead(read)
+  useEffect(() => {
+    function sync() { void refresh() }
+    session.visitUpdates.addEventListener('change', sync)
+    return () => session.visitUpdates.removeEventListener('change', sync)
+  }, [refresh, session])
+  return <details className="visit-history">
+    <summary>Recent visit updates</summary>
+    {error ? <p role="status">History unavailable. Queue tracking continues.</p> :
+      !data && loading ? <p>Loading updates…</p> :
+      data?.items.length ? <ol>{data.items.map(item => <li key={item.noticeId}>
+        <strong>{states[item.state]}</strong> · {stamp(item.occurredAt)}
+      </li>)}</ol> : <p>No updates yet.</p>}
+  </details>
+}
+
+function VisitUpdate({ state }: { state: Visit['state'] }) {
+  const [visible, setVisible] = useState(true)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(false), 5500)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return visible ? <div className="flow-update" role="status">Visit updated · {states[state]}</div> : null
+}
+
 function VisitStatus({ visit }: { visit: Visit }) {
   return <span className={'flow-status status-' + visit.state} key={visit.state}>{states[visit.state]}</span>
 }
@@ -88,6 +116,7 @@ function VisitStatus({ visit }: { visit: Visit }) {
 export function OperatorBoard({ session }: { session: CatalogSession }) {
   const read = useCallback(() => session.board(), [session])
   const { data, error, refresh, loading } = useQueueRead(read)
+  const link = useFlow(session, refresh)
   const command = useQueueAction(session, refresh)
   function action(kind: FlowAction, visit?: Visit) {
     return <button className={kind === 'dispatch' ? 'btn primary' : 'btn outline'} disabled={command.busy || (kind === 'dispatch' && (!!data?.active || !data?.waiting.length))}
@@ -97,7 +126,7 @@ export function OperatorBoard({ session }: { session: CatalogSession }) {
     const asOf = Date.parse(data!.asOfUtc)
     const booked = v.state === 'Booked'
     const end = v.reservedEndUtc ? Date.parse(v.reservedEndUtc) : 0
-    return <article key={v.visitId} className="flow-row">
+    return <article key={v.visitId + ':' + v.version} className="flow-row">
       <div><VisitStatus visit={v} /> <strong>{v.tokenNumber ? 'Token ' + v.tokenNumber + ' · ' : ''}{v.offeringSnapshot.name}</strong>
         <small>Customer {v.customerId}</small>
         {booked && <small>Arrival {stamp(v.reservedStartUtc!)}</small>}
@@ -114,7 +143,7 @@ export function OperatorBoard({ session }: { session: CatalogSession }) {
     </article>
   }
   return <div className="flow-layout">
-    <div className="flow-toolbar"><small>{data ? 'Updated ' + stamp(data.asOfUtc) : 'Loading queue…'}</small>
+    <div className="flow-toolbar"><LiveBadge state={link} /><small>{data ? 'Updated ' + stamp(data.asOfUtc) : 'Loading queue…'}</small>
       <button className="btn outline" onClick={refresh} disabled={loading}>Refresh queue</button></div>
     {(error || command.error) && <Notice error>{error || command.error}</Notice>}
     {command.notice && <Notice>{command.notice}</Notice>}
@@ -136,11 +165,14 @@ export function OperatorBoard({ session }: { session: CatalogSession }) {
 export function CustomerTracker({ session, initial, onNew }: { session: CatalogSession; initial: Visit; onNew: () => void }) {
   const read = useCallback(() => session.visit(initial.visitId), [session, initial.visitId])
   const { data, error, refresh, loading } = useQueueRead(read, initial)
+  const link = useFlow(session, refresh)
   const command = useQueueAction(session, refresh)
   const visit = data ?? initial
+  const changed = visit.version > initial.version
   const closed = ['Completed','Cancelled','NoShow'].includes(visit.state)
   return <section className="panel editor visit-panel">
-    <div aria-live="polite"><VisitStatus visit={visit} /></div>
+    <div className="flow-toolbar" aria-live="polite"><VisitStatus visit={visit} /><LiveBadge state={link} /></div>
+    {changed && <VisitUpdate key={visit.version} state={visit.state} />}
     <h2>{visit.offeringSnapshot.name}</h2>
     {visit.tokenNumber != null && <p className="queue-token">Token {visit.tokenNumber}</p>}
     {visit.state === 'Waiting' && <div className="flow-position" key={visit.aheadCount} aria-live="polite">
@@ -156,6 +188,7 @@ export function CustomerTracker({ session, initial, onNew }: { session: CatalogS
         <li key={i}><span>{i+1}</span><span>{item}</span></li>)}</ol> : <p>No preparation required.</p>}</div>
     {(error || command.error) && <Notice error>{error || command.error}</Notice>}
     {command.notice && <Notice>{command.notice}</Notice>}
+    <VisitHistory session={session} />
     <div className="flow-actions"><button className="btn outline" disabled={loading} onClick={refresh}><Icon name="clock" /> Refresh status</button>
       {(visit.state === 'Booked' || visit.state === 'Waiting') && <button className="btn outline" disabled={command.busy} onClick={() => command.setChoice({action:'cancel',visit})}>Cancel visit</button>}
       {closed && <button className="btn primary" onClick={onNew}>Plan another visit</button>}

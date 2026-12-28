@@ -4,6 +4,7 @@ using Turnora.Observability;
 using Turnora.Queue.Application;
 using Turnora.Queue.Infrastructure;
 using Turnora.Security;
+using Turnora.Messaging;
 
 namespace Turnora.Queue.Api;
 
@@ -21,6 +22,10 @@ public class Program
             { ForeignKeys = true, DefaultTimeout = 1 };
         services.AddDbContext<QueueDb>(o => o.UseSqlite(connection.ToString()));
         services.AddSingleton(clock);
+        services.AddSingleton(BrokerSettings.From(builder.Configuration));
+        services.AddSingleton<BrokerStatus>();
+        services.AddHostedService<OutboxPublisher>();
+        services.AddHealthChecks().AddCheck<BrokerStatus>("amqp", tags: ["broker"]);
         services.AddHttpContextAccessor();
         services.AddScoped<QueueDirectory>();
         services.AddScoped<IDirectory>(s => s.GetRequiredService<QueueDirectory>());
@@ -78,6 +83,18 @@ public class Program
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapIntake();
+        app.MapGet("/health/outbox", async (QueueDb db, CancellationToken ct) =>
+        {
+            var oldest = await (from row in db.Outbox
+                                where row.PublishedAt == null
+                                join history in db.VisitHistory
+                                    on new { row.BusinessId, row.VisitId, row.Version }
+                                    equals new { history.BusinessId, history.VisitId, history.Version }
+                                select (long?)history.OccurredAt).MinAsync(ct);
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            return new { oldestPendingSeconds = oldest.HasValue ? Math.Max(0, now - oldest.Value) / 1000 : 0 };
+        });
+        app.MapHealthChecks("/health/broker", new() { Predicate = r => r.Tags.Contains("broker") });
         await app.RunAsync();
     }
 }

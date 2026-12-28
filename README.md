@@ -2,6 +2,8 @@
 
 Turnora AI helps a small service business answer three customer questions before the counter gets busy. What should I bring? When should I arrive? How many checked-in customers are ahead of me?
 
+**Phase 7** adds live operator and customer refresh, a customer inbox and RabbitMQ recovery. [Run the live stack](#phase-7-local-startup) · [Validation and screenshots](docs/codex-evidence/phase-07-realtime-notifications.md)
+
 **Phase 6** adds a staff queue board and customer tracking to the signed-in catalog. The first physically checked-in customer starts service when staff choose **Call next and start service** at an available counter. [Phase 6 validation](docs/codex-evidence/phase-06-queue.md)
 
 The [landing page](http://localhost:5173/) links to [tenant sign-in](http://localhost:5173/catalog). The catalog includes searchable service cards, expected duration and a preparation checklist for each service. Owners also see catalog totals and a creation form. The [screen gallery](docs/codex-evidence/phase-04-business.md#screen-gallery) shows all six screens at desktop, laptop, tablet and mobile sizes.
@@ -153,7 +155,7 @@ Queue applies its own migration at startup. The optional ConnectionStrings__Queu
 Start the five local hosts listed above. If a previous demo is running on ports 5000–5003 and 5173, stop it from its terminals before starting the new demo. The helper requires **PowerShell 7** (`pwsh`), which can be invoked from Windows PowerShell 5.1. To run the validated Release configuration, build with `dotnet build Turnora.slnx -c Release` and append `-Configuration Release` to the Identity, Business, Queue and Gateway helper commands. Queue automatically upgrades its own SQLite file.
 
 1. An Owner or Operator opens **Queue board** in the catalog. Check in a booked customer during their arrival window, or use **Walk-in intake** for a present customer. Both receive the next token for that business.
-2. The Customer opens **My visit** to see their token, number ahead and approximate wait. The open tracker and staff board refresh via authenticated HTTP every 15 seconds while visible, and offer a manual refresh.
+2. The Customer opens **My visit** to see their token, number ahead and approximate wait. The open tracker and staff board refetch over authenticated HTTP on hints and every 15 seconds while visible. Both include manual refresh.
 3. Staff call next at the idle counter and complete the active visit. Customers or staff may cancel a booked or waiting visit. Staff may close an unclaimed reservation as a no-show at or after its end. Closed visits appear on the board for the business-local day.
 
 ### Local customer fixture
@@ -176,7 +178,7 @@ try {
 
 ### Browser and live API test
 
-Build the solution, run `npm ci` in the web directory, and keep test ports 15000–15003 and 15173 free. Set `$env:TURNORA_TEST_CONFIGURATION = 'Release'` when testing a Release build. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
+Build the solution, run `npm ci` in the web directory, and keep test ports 15000–15004 and 15173 free. Use the [isolated RabbitMQ instructions](docs/codex-evidence/phase-07-realtime-notifications.md#reproduce) to include real delivery. The default run keeps the messaging workers disabled. Set `$env:TURNORA_TEST_CONFIGURATION = 'Release'` when testing a Release build. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
@@ -185,9 +187,9 @@ npm run test:e2e
 
 With Playwright's Chromium installed, omit the channel setting. The Edge scenario also covers walk-in intake, booking contention, cross-tenant and same-tenant subject isolation, and receipt replay after restarting Queue during a Business outage.
 
-### Optional local broker
+### Local RabbitMQ for notifications
 
-The Phase 4 catalog runs natively with SQLite and works without a broker. For the optional messaging foundation, use the Compose instructions below.
+Enable RabbitMQ for event delivery. Queue commands and status reads continue with the broker offline.
 
 Copy `.env.example` to `.env`. Set a unique non-guest local username and generated password. Compose requires both. From the root run the following commands. Quiet validation avoids printing the resolved credentials.
 
@@ -195,10 +197,53 @@ Copy `.env.example` to `.env`. Set a unique non-guest local username and generat
 docker compose config --quiet
 docker compose up -d --wait rabbitmq
 docker compose ps
-docker compose down
 ```
 
-AMQP listens on loopback port 5672 and the [management UI](http://localhost:15672) on 15672. The named volume preserves broker state. Initial credentials apply when RabbitMQ initializes a fresh volume. The native application hosts and frontend can run independently of the broker.
+For the default configuration, AMQP listens on loopback port 5672 and the [management UI](http://localhost:15672) on 15672. The named volume preserves broker state. Initial credentials apply when RabbitMQ initializes a fresh volume. The native application hosts and frontend can run independently of the broker.
+
+### Phase 7 local startup
+
+Use .NET SDK 9.0.321, Node 24, PowerShell 7 and a local RabbitMQ 4 instance. The Compose commands above start the broker alone. Use a fresh broker volume or a separate virtual host per environment. A shared default binding can deliver events from another local fixture. Use `RABBITMQ_PORT` and `RABBITMQ_UI_PORT` in the ignored .env to change only the host ports, and set `RabbitMQ__Port` in both native terminals to match. Use the existing demo only if you want its pending visits to generate notices.
+
+From the root of a **fresh workspace**, prepare the native demo once. Keep keys and databases in the ignored fixture directory.
+
+```powershell
+dotnet restore Turnora.slnx
+dotnet build Turnora.slnx -c Release --no-restore -m:1
+npm.cmd ci --prefix src/Web/Turnora.Web
+pwsh -File ./scripts/catalog-demo.ps1 Init
+```
+
+Run each of these in its own terminal.
+
+```powershell
+pwsh -File ./scripts/catalog-demo.ps1 Identity -Configuration Release
+pwsh -File ./scripts/catalog-demo.ps1 Business -Configuration Release
+pwsh -File ./scripts/catalog-demo.ps1 Gateway -Configuration Release
+pwsh -File ./scripts/catalog-demo.ps1 Web
+```
+
+In **two more PowerShell 7 terminals**, set these process variables using the same local account you provisioned for the broker. Compose reads its own .env file. The native processes read environment variables.
+
+```powershell
+$env:RabbitMQ__Enabled = 'true'
+$env:RabbitMQ__Host = '127.0.0.1'
+$env:RabbitMQ__User = Read-Host 'AMQP username'
+$env:RabbitMQ__Password = Read-Host 'AMQP password' -MaskInput
+```
+
+Start one service in each configured terminal.
+
+```powershell
+pwsh -File ./scripts/catalog-demo.ps1 Queue -Configuration Release
+pwsh -File ./scripts/catalog-demo.ps1 Notification -Configuration Release
+```
+
+Run `pwsh -File ./scripts/catalog-demo.ps1 RegisterCustomer` after Identity and Gateway are ready. Use `pwsh -File ./scripts/catalog-demo.ps1 Credentials` privately to retrieve the synthetic accounts. Open [the web app](http://localhost:5173) in two separate browser contexts, create an offering as owner, reserve an arrival as customer, and open **Queue board** and **My visit**. At the arrival window check in, call next and complete. Expand **Recent visit updates**. Stop only the disposable Notification host to see the polling indicator, then start it again on the same database. For broker recovery stop and start the disposable broker, keeping the two service hosts running. Use `docker compose down` for local shutdown after testing.
+
+Ocelot on 5000 proxies `GET /api/v1/notifications` and SignalR at `/hubs/v1/flow` to Notification on 5004. Negotiation uses POST and transport uses a WebSocket upgrade. A WebSocket failure falls back to authenticated HTTP. Configure `Web__Origin` identically on the gateway and Notification when changing the browser origin. Default is `http://localhost:5173`. Use TLS for external traffic. Keep query strings out of access logs. Notification requires the Identity public key, `Services__Identity` (default http://localhost:5001) and its own `ConnectionStrings__Notification`. The demo helper handles the key and SQLite path.
+
+Queue and Notification share the **configuration names** under `RabbitMQ__`. Port, VirtualHost, Tls, Exchange, RoutingKey, Queue, PollMilliseconds and BatchSize default to 5672, /, false, turnora.events, queue.visit.changed.v1, notification.visit.v1, 500 and 32. The publisher and consumer default to disabled. Disabling consumption preserves existing HTTP functionality. Health checks are local to each host. Check `/health/broker` on 5003 and 5004 for AMQP, `/health/outbox` on 5003 for the oldest pending age in seconds and `/health/ready` for host/store availability. See [Phase 7 validation](docs/codex-evidence/phase-07-realtime-notifications.md) for the isolated live test commands and failure drills.
 
 ## Repository layout
 
@@ -213,7 +258,7 @@ src/
     Identity/                   Api, Application, Domain, Infrastructure
     Business/                   Api, Application, Domain, Infrastructure
     Queue/                      Api, Application, Domain, Infrastructure
-    Notification/               Lightweight API host
+    Notification/               SQLite inbox, RabbitMQ consumer, notices and SignalR
     Intelligence/               Optional standalone API host
   BuildingBlocks/               Contracts, Messaging, Observability, Security
   Web/Turnora.Web/src/          components, pages, features, hooks, services, routes, types
@@ -221,7 +266,7 @@ tests/                          Turnora.Gateway.Tests and Turnora.Services.Tests
 docs/                           Design baseline and Codex evidence
 ```
 
-Serilog writes structured JSON to the console. Identity, Business and Queue each own their SQLite schema and migrations in Infrastructure. Contracts and Messaging are reserved for later cross-service integration.
+Serilog writes structured JSON to the console. Identity, Business and Queue each own their SQLite schema and migrations in Infrastructure. Notification owns its SQLite inbox and notice migrations. Contracts carries the versioned visit envelope and Messaging owns only AMQP connection, delivery and health primitives.
 
 ## Review guide
 

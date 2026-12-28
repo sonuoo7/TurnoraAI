@@ -40,4 +40,12 @@ Add optional fields within v1 and ignore unknown fields. Introduce a new routing
 
 Phase 6 also records checkedIn, started, completed, cancelled and markedNoShow in the local outbox with previous and new states. Replaying a successful command records no additional event.
 
-Phase 5 persists the booked and walkedIn envelopes with trace context in Queue's transaction. Delivery and consumer processing remain on the days 17–20 roadmap.
+Phase 5 persists the booked and walkedIn envelopes with trace context in Queue's transaction. Phase 7 activates delivery for those rows as well as new transitions.
+
+## Phase 7 operational binding
+
+The default exchange, key and binding above are configured identically on both hosts. Both declare topology on startup so publishing can continue while Notification is down. BrokerSession uses RabbitMQ.Client 7.2.0, mandatory routing and a confirmation-tracked channel. AMQP messageId and correlationId equal the outbox eventId. The publisher retains it if it must retry after an ambiguous result. Queue dispatch and consumer ordering are independent.
+
+The input, delay and parking queues are quorum queues. The input disables the automatic delivery-count discard limit. The bounded store retry path copies the original bytes with the same ID and a numeric attempt header through `.retry.1`, `.retry.5` and `.retry.30` relative to the input name. Each delay queue uses per-queue TTL and at-least-once dead lettering to the input. Invalid messages or a fourth failed store attempt go to `.parked`. All copies are persistent, mandatory and confirmed before acknowledging the source. A failed redirect closes the session with its original delivery outstanding. Receipt ordering is independent of visit version.
+
+To inspect an incident, check Queue readiness and oldest pending age, both broker probes, input depth, retry depths and parked depth. Restrict access to AMQP payloads. Correct the cause before redrive. Preserve the original eventId and v1 envelope, reset the attempt counter, confirm the new publish before acknowledging the parked copy and reconcile notice counts. Never rewrite a historical visit from a delayed event. Redrive is an operator procedure.
