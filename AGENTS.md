@@ -1,6 +1,6 @@
 # Working in Turnora AI
 
-The owner authorized Phase 5 calendar, booking and walk-in intake. Stop for review before committing Phase 5 or starting Phase 6. See the [intake evidence](docs/codex-evidence/phase-05-intake.md) for verification status.
+The owner authorized Phase 6 staff-confirmed check-in, FIFO dispatch, transitions, estimates and HTTP queue views. Stop for review before committing Phase 6 or starting Phase 7. See the [queue evidence](docs/codex-evidence/phase-06-queue.md).
 
 After approval, use the [MVP scope](docs/12-MVP-Scope.md) and [roadmap](docs/10-DevelopmentRoadmap.md) to pick the smallest demonstrable slice. Surface changes to the booking promise, tenant boundary or MVP scope for owner review.
 

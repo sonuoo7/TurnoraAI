@@ -1049,3 +1049,26 @@ h3 {
   .sidebar { flex-wrap: wrap; }
   .sidebar nav { flex-wrap: wrap; }
 }
+.flow-layout { display: grid; gap: 1rem; }
+.flow-toolbar, .flow-heading, .flow-row, .flow-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.flow-toolbar, .flow-heading, .flow-row { justify-content: space-between; }
+.flow-section, .flow-skeleton { padding: clamp(1rem, 2.5vw, 1.8rem); }
+.flow-section h2 { font-size: 1.3rem; }
+.flow-section h2 small { color: var(--green); font-size: .85rem; font-family: inherit; }
+.flow-section p, .flow-toolbar small, .flow-row small, .flow-position small { color: var(--muted); }
+.flow-section > p { margin-top: .8rem; }
+.counter-section { border-top: 3px solid var(--green); }
+.flow-row { padding-top: 1rem; margin-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.flow-row small { display: block; margin-top: .25rem; }
+.flow-row strong { display: block; margin-top: .4rem; }
+.flow-status { display: inline-block; font-size: .8rem; font-weight: 650; padding: .2rem .65rem; border-radius: 2rem; background: #e8eee8; color: #28463c; }
+.status-Waiting { background: #ffebcd; color: #69421c; }
+.status-InService { background: #c9e9d6; color: #154c35; }
+.flow-position { display: grid; gap: .3rem; background: #ebf3e9; padding: 1rem; border-radius: .75rem; }
+.flow-position strong, .queue-token { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.flow-skeleton { background: linear-gradient(100deg,#edf2ee,#fff,#edf2ee); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-position, .flow-status { animation: arrive .24s ease-out; }
+  .flow-skeleton { animation: queue-load 1.4s ease-in-out 3 alternate; }
+  @keyframes queue-load { to { background-position: 100% 0; } }
+}

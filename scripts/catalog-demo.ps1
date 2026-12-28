@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory)]
     [ValidateSet('Init','Identity','Business','Gateway','Queue','Web','RegisterCustomer','Credentials')]
-    [string] $Action
+    [string] $Action,
+    [ValidateSet('Debug','Release')]
+    [string] $Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
@@ -40,20 +42,20 @@ switch ($Action) {
         $env:Identity__Bootstrap__0__Password = $accounts.Owner.GetNetworkCredential().Password
         $env:Identity__Bootstrap__0__Role = 'Owner'
         $env:ConnectionStrings__Identity = 'Data Source=' + (Join-Path $dir 'identity.db')
-        dotnet run --no-build --project src/Services/Identity/Turnora.Identity.Api --launch-profile http
+        dotnet run --no-build --configuration $Configuration --project src/Services/Identity/Turnora.Identity.Api --launch-profile http
     }
     'Business' {
         $env:Business__Profiles__0__BusinessId = $accounts.BusinessId
         $env:Business__Profiles__0__DisplayName = 'Turnora Demo Studio'
         $env:ConnectionStrings__Business = 'Data Source=' + (Join-Path $dir 'business.db')
-        dotnet run --no-build --project src/Services/Business/Turnora.Business.Api --launch-profile http
+        dotnet run --no-build --configuration $Configuration --project src/Services/Business/Turnora.Business.Api --launch-profile http
     }
     'Queue' {
         $env:Queue__Counters__0__BusinessId = $accounts.BusinessId
         $env:ConnectionStrings__Queue = 'Data Source=' + (Join-Path $dir 'queue.db')
-        dotnet run --no-build --project src/Services/Queue/Turnora.Queue.Api --launch-profile http
+        dotnet run --no-build --configuration $Configuration --project src/Services/Queue/Turnora.Queue.Api --launch-profile http
     }
-    'Gateway' { dotnet run --no-build --project src/Gateway/Turnora.Gateway --launch-profile http }
+    'Gateway' { dotnet run --no-build --configuration $Configuration --project src/Gateway/Turnora.Gateway --launch-profile http }
     'Web' { Set-Location src/Web/Turnora.Web; npm.cmd run dev }
     'Credentials' {
         Write-Output "Business UUID: $($accounts.BusinessId)"

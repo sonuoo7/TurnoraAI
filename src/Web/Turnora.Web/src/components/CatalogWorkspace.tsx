@@ -4,6 +4,7 @@ import { CatalogSession, type Business, type Offering, type Profile } from '../s
 
 import { AnimatedNumber, PendingIcon } from './Motion'
 
+import { OperatorBoard } from './QueueFlow'
 import { VisitIntake } from './VisitIntake'
 
 export type Workspace = {
@@ -12,7 +13,7 @@ export type Workspace = {
   business: Business
   offerings: Offering[]
 }
-type View = 'catalog' | 'create' | 'intake' | Offering
+type View = 'catalog' | 'create' | 'intake' | 'queue' | Offering
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Could not reach Turnora.')
 
 function OfferingForm({
@@ -139,7 +140,7 @@ export function CatalogWorkspace({
   )
   if (sort === 'duration') filtered.sort((a, b) => a.durationMinutes - b.durationMinutes)
   const intakeTitle = profile.role === 'Customer' ? 'My visit' : 'Walk-in intake'
-  const title = view === 'intake' ? intakeTitle : view === 'catalog' ? 'Service catalog' : view === 'create' ? 'New service' : view.name
+  const title = view === 'queue' ? 'Queue board' : view === 'intake' ? intakeTitle : view === 'catalog' ? 'Service catalog' : view === 'create' ? 'New service' : view.name
   const nav = (next: View) => {
     setView(next)
     setSuccess('')
@@ -167,6 +168,9 @@ export function CatalogWorkspace({
           <button aria-label={intakeTitle} title={intakeTitle} aria-current={view === 'intake' ? 'page' : undefined} onClick={() => nav('intake')}>
             <Icon name="clock" /> <span>{intakeTitle}</span>
           </button>
+          {profile.role !== 'Customer' && <button aria-label="Queue board" title="Queue board" aria-current={view === 'queue' ? 'page' : undefined} onClick={() => nav('queue')}>
+            <Icon name="layers" /> <span>Queue board</span>
+          </button>}
         </nav>
         <div className="side-foot">
           <Icon name="building" />
@@ -205,7 +209,7 @@ export function CatalogWorkspace({
                     : 'Service directory'
                   : view === 'create'
                     ? 'Catalog editor'
-                    : view === 'intake' ? 'Counter arrivals' : 'Service details'}
+                    : view === 'queue' ? 'Counter operations' : view === 'intake' ? 'Counter arrivals' : 'Service details'}
               </p>
               <h1 ref={heading} tabIndex={-1}>
                 {title}
@@ -226,7 +230,7 @@ export function CatalogWorkspace({
             )}
           </div>
           {success && <Notice>{success}</Notice>}
-          {view === 'intake' ? <VisitIntake workspace={workspace} /> : view === 'create' && owner ? (
+          {view === 'queue' && profile.role !== 'Customer' ? <OperatorBoard session={workspace.session} /> : view === 'intake' ? <VisitIntake workspace={workspace} /> : view === 'create' && owner ? (
             <OfferingForm
               session={workspace.session}
               onCancel={() => nav('catalog')}

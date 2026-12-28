@@ -9,9 +9,10 @@ namespace Turnora.Queue.Api;
 
 public class Program
 {
-    public static async Task Main(string[] args)
+    public static Task Main(string[] args) => Run(WebApplication.CreateBuilder(args), TimeProvider.System);
+
+    public static async Task Run(WebApplicationBuilder builder, TimeProvider clock)
     {
-        var builder = WebApplication.CreateBuilder(args);
         builder.AddTurnoraDefaults("Queue");
         var services = builder.Services;
         services.AddTurnoraBearer(builder.Configuration);
@@ -19,11 +20,12 @@ public class Program
         var connection = new SqliteConnectionStringBuilder(builder.Configuration.GetConnectionString("Queue") ?? "Data Source=queue.db")
             { ForeignKeys = true, DefaultTimeout = 1 };
         services.AddDbContext<QueueDb>(o => o.UseSqlite(connection.ToString()));
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(clock);
         services.AddHttpContextAccessor();
         services.AddScoped<QueueDirectory>();
         services.AddScoped<IDirectory>(s => s.GetRequiredService<QueueDirectory>());
         services.AddScoped<IIntakeStore, IntakeStore>();
+        services.AddScoped<IFlowStore, IntakeStore>();
         services.AddScoped<Intake>();
         services.AddHealthChecks().AddCheck<QueueHealth>("queue-store", tags: ["ready"]);
         foreach (var (name, port) in new[] { ("Identity", 5001), ("Business", 5002) })
@@ -60,9 +62,16 @@ public class Program
                 if (fault.Status == 503) context.Response.Headers.RetryAfter = "1";
                 await ApiErrors.Problem(context, fault.Status, fault.Code);
             }
+            catch (DbUpdateConcurrencyException) {
+                await ApiErrors.Problem(context, 412, "stale_version");
+            }
             catch (Exception e) when (e.GetBaseException() is SqliteException { SqliteErrorCode: 5 or 6 }) {
                 context.Response.Headers.RetryAfter = "1";
                 await ApiErrors.Problem(context, 503, "store_busy");
+            }
+            catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested) {
+                app.Logger.LogError("Queue request {TraceId} failed with {ErrorType}", context.TraceIdentifier, error.GetType().Name);
+                await ApiErrors.Problem(context, 500, "internal_error");
             }
         });
         app.MapTurnoraEndpoints();

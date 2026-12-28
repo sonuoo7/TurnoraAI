@@ -7,7 +7,7 @@ public sealed record Snapshot(string Name, int DurationMinutes, string[] Checkli
 public sealed record Visit(Guid VisitId, Guid OfferingId, Guid CustomerId, Snapshot OfferingSnapshot, string State,
     int Version, DateTimeOffset? ReservedStartUtc, DateTimeOffset? ReservedEndUtc, DateTimeOffset? CheckedInAt,
     DateTimeOffset? StartedAt = null, DateTimeOffset? EndedAt = null, int? AheadCount = null,
-    int? EstimatedWaitMinutes = null, DateTimeOffset? AsOfUtc = null);
+    int? EstimatedWaitMinutes = null, DateTimeOffset? AsOfUtc = null, long? TokenNumber = null);
 public sealed record Availability(string Zone, IReadOnlyList<Window> Items);
 public sealed record IntakeCommand(Actor Actor, Guid Key, Guid CustomerId, Guid OfferingId, DateTimeOffset? Start)
 {
@@ -23,6 +23,14 @@ public interface IDirectory
 {
     Task<Snapshot> Offering(Guid id, CancellationToken ct);
     Task CheckCustomer(Guid id, CancellationToken ct);
+}
+public sealed record Board(Visit? Active, Visit[] Waiting, Visit[] Booked, Visit[] ClosedToday, DateTimeOffset AsOfUtc);
+public sealed record FlowCommand(Actor Actor, Guid Key, FlowAction Action, Guid? VisitId, int? ExpectedVersion);
+
+public interface IFlowStore
+{
+    Task<Board> Board(Guid tenant, CancellationToken ct);
+    Task<Visit> Apply(FlowCommand command, CancellationToken ct);
 }
 public interface IIntakeStore
 {

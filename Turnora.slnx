@@ -20,4 +20,5 @@
   <Project Path="src/Services/Intelligence/Turnora.Intelligence.Api/Turnora.Intelligence.Api.csproj" />
   <Project Path="tests/Turnora.Services.Tests/Turnora.Services.Tests.csproj" />
   <Project Path="tests/Turnora.Gateway.Tests/Turnora.Gateway.Tests.csproj" />
+  <Project Path="tests/Turnora.Queue.BrowserHost/Turnora.Queue.BrowserHost.csproj" />
 </Solution>

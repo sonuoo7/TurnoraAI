@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -37,9 +37,9 @@ async function removeFixture(dir: string) {
 }
 
 test('two tenants use the real gateway, Identity and durable catalog', async ({ page, request }) => {
-  for (const port of [5000, 5001, 5002, 5003, 5173]) await requireFree(port)
+  for (const port of [15000, 15001, 15002, 15003, 15173]) await requireFree(port)
   const web = process.cwd()
-  const evidence = resolve(web, '../../../docs/codex-evidence/phase-05-screens')
+  const evidence = resolve(web, '../../../docs/codex-evidence/phase-06-screens')
   await mkdir(evidence, { recursive: true })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.name))
@@ -85,9 +85,9 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
         }
       })
       expect(layout, screen + ' ' + width).toEqual({ overflow: false, outside: 0, covered: [] })
-      if (['booking', 'walk-in', 'reserved', 'waiting'].includes(screen)) await page.screenshot({
+      if (['queue-board', 'queue-tracker', 'at-counter', 'closed-today'].includes(screen)) await page.screenshot({
         path: join(evidence, screen + '-' + width + '.png'),
-        mask: [page.locator('.customer-id code')],
+        mask: [page.locator('.flow-row small').filter({hasText: /^Customer /})],
         maskColor: '#d5dfd9',
         animations: 'disabled',
         fullPage: true,
@@ -103,7 +103,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
   const password = randomBytes(24).toString('base64url')
   const publicKey = join(dir, 'public.pem')
   const privateKey = join(dir, 'private.pem')
-  const gateway = 'http://localhost:5000/api/v1'
+  const gateway = 'http://localhost:15000/api/v1'
   const environment = Object.fromEntries(
     Object.entries(process.env).filter(
       ([k]) => !/^(identity__|business__|queue__|services__|jwt__|connectionstrings__)/i.test(k),
@@ -135,17 +135,17 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
       )
       .toBe(200)
   }
-  function backend(path: string, name: string, port: number, extra = {}) {
+  function backend(path: string, name: string, port: number, extra = {}, contentRoot?: string) {
     const cwd = join(src, path, name)
     return start(
       'dotnet',
-      [join(cwd, 'bin/Debug/net9.0', name + '.dll'), '--urls', 'http://localhost:' + port],
-      cwd,
-      { ASPNETCORE_ENVIRONMENT: 'Development', Jwt__PublicKeyPath: publicKey, ...extra },
+      [join(cwd, 'bin', process.env.TURNORA_TEST_CONFIGURATION ?? 'Debug', 'net9.0', name + '.dll'), '--urls', 'http://localhost:' + port],
+      contentRoot ?? cwd,
+      { Services__Identity: 'http://localhost:15001', Services__Business: 'http://localhost:15002', ASPNETCORE_ENVIRONMENT: 'Development', Jwt__PublicKeyPath: publicKey, ...extra },
     )
   }
   function business(provision = true) {
-    return backend('Services/Business', 'Turnora.Business.Api', 5002, {
+    return backend('Services/Business', 'Turnora.Business.Api', 15002, {
       ConnectionStrings__Business: 'Data Source=' + join(dir, 'business.db'),
       ...(provision
         ? {
@@ -168,7 +168,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     const keys = generateKeyPairSync('rsa', { modulusLength: 2048 })
     await writeFile(publicKey, keys.publicKey.export({ format: 'pem', type: 'spki' }))
     await writeFile(privateKey, keys.privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 })
-    const identity = backend('Services/Identity', 'Turnora.Identity.Api', 5001, {
+    const identity = backend('Services/Identity', 'Turnora.Identity.Api', 15001, {
       Jwt__PrivateKeyPath: privateKey,
       Jwt__AccessMinutes: '5',
       ConnectionStrings__Identity: 'Data Source=' + join(dir, 'identity.db'),
@@ -185,24 +185,28 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
       Identity__Bootstrap__2__Password: password,
       Identity__Bootstrap__2__Role: 'Operator',
     })
-    const queue = () => backend('Services/Queue', 'Turnora.Queue.Api', 5003, {
+    const queue = () => backend('Services/Queue', 'Turnora.Queue.Api', 15003, {
       ConnectionStrings__Queue: 'Data Source=' + join(dir, 'queue.db'),
       Queue__Counters__0__BusinessId: businessId,
       Queue__Counters__1__BusinessId: other,
     })
     const firstQueue = queue()
     const firstBusiness = business()
-    const proxy = backend('Gateway', 'Turnora.Gateway', 5000)
-    const vite = start(process.execPath, [join(web, 'node_modules/vite/bin/vite.js')], web)
+    const config = JSON.parse(await readFile(join(src, 'Gateway/Turnora.Gateway/ocelot.json'), 'utf8'))
+    for (const route of config.Routes)
+      for (const host of route.DownstreamHostAndPorts) host.Port += 10000
+    await writeFile(join(dir, 'ocelot.json'), JSON.stringify(config))
+    const proxy = backend('Gateway', 'Turnora.Gateway', 15000, {}, dir)
+    const vite = start(process.execPath, [join(web, 'node_modules/vite/bin/vite.js'), '--config', 'e2e/vite.config.ts'], web)
     await Promise.all([
-      ready(firstQueue, 'http://localhost:5003/health/ready'),
-      ready(identity, 'http://localhost:5001/health/ready'),
-      ready(firstBusiness, 'http://localhost:5002/health/ready'),
-      ready(proxy, 'http://localhost:5000/health/ready'),
-      ready(vite, 'http://localhost:5173/catalog'),
+      ready(firstQueue, 'http://localhost:15003/health/ready'),
+      ready(identity, 'http://localhost:15001/health/ready'),
+      ready(firstBusiness, 'http://localhost:15002/health/ready'),
+      ready(proxy, 'http://localhost:15000/health/ready'),
+      ready(vite, 'http://localhost:15173/catalog'),
     ])
     expect((await request.get(gateway + '/offerings')).status()).toBe(401)
-    const spec = await (await request.get('http://localhost:5002/openapi/v1.json')).json()
+    const spec = await (await request.get('http://localhost:15002/openapi/v1.json')).json()
     expect(spec.paths['/api/v1/offerings'].post.security).toEqual([{ Bearer: [] }])
     const login = await request.post(gateway + '/auth/token', {
       data: { businessId, login: 'owner@example.test', password },
@@ -230,7 +234,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     await expect(page).toHaveURL(/#visit-guide$/)
     await expect(page.locator('.revealed article').first()).toHaveCSS('animation-name', 'arrive')
     await page.getByRole('link', { name: 'Turnora AI home' }).click()
-    await expect(page).toHaveURL('http://localhost:5173/')
+    await expect(page).toHaveURL('http://localhost:15173/')
     await page.getByRole('link', { name: 'Open service catalog' }).click()
     await inspect('signin')
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -313,7 +317,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     ).toBe(409)
     expect(
       await (
-        await request.get('http://localhost:5002/internal/v1/offerings/' + offering.offeringId, { headers })
+        await request.get('http://localhost:15002/internal/v1/offerings/' + offering.offeringId, { headers })
       ).json(),
     ).toEqual(offering)
     await expect(page.getByText('Bring charger', { exact: true })).toBeVisible()
@@ -354,7 +358,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     await page.getByRole('button', { name: 'Sign out' }).click()
     await stop(firstBusiness)
     const restarted = business(false)
-    await ready(restarted, 'http://localhost:5002/health/ready')
+    await ready(restarted, 'http://localhost:15002/health/ready')
     await signIn('customer@example.test', businessId)
     await expect(page.getByText('Device consultation', { exact: true })).toBeVisible()
     await inspect('customer')
@@ -376,7 +380,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     ).toBe(403)
     expect(
       (
-        await request.get('http://localhost:5000/internal/v1/offerings/' + randomUUID(), { headers })
+        await request.get('http://localhost:15000/internal/v1/offerings/' + randomUUID(), { headers })
       ).status(),
     ).toBe(404)
     await page.getByRole('button', {name:'My visit'}).click()
@@ -397,14 +401,17 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     const intakeHeaders = {...customerHeaders, 'Idempotency-Key': (await confirmation.request().headerValue('idempotency-key'))!}
     const input = confirmation.request().postDataJSON()
     await stop(firstQueue)
-    await ready(queue(), 'http://localhost:5003/health/ready')
+    const recoveredQueue = queue()
+    await ready(recoveredQueue, 'http://localhost:15003/health/ready')
     await stop(restarted)
     const retry = await request.post(gateway + '/visits/bookings', {headers:intakeHeaders, data:input})
     expect(retry.status()).toBe(201)
     expect(await retry.json()).toEqual(booked)
     expect(retry.headers().etag).toBe('"1"')
     expect((await request.post(gateway + '/visits/bookings', {headers:intakeHeaders, data:{...input, offeringId:randomUUID()}})).status()).toBe(409)
-    await ready(business(false), 'http://localhost:5002/health/ready')
+    await ready(business(false), 'http://localhost:15002/health/ready')
+    // Readiness probes cover the local store. Wait for the authenticated directory path too.
+    await expect.poll(async () => (await request.get('http://localhost:15002/internal/v1/offerings/' + offering.offeringId, {headers:customerHeaders})).status()).toBe(200)
     const visitUrl = gateway + '/visits/' + booked.visitId
     expect((await request.get(visitUrl)).status()).toBe(401)
     expect(await (await request.get(visitUrl, {headers:customerHeaders})).json()).toEqual(booked)
@@ -446,6 +453,98 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     const race = await Promise.all(competitors.map(h => request.post(gateway+'/visits/bookings',{headers:h,data:raceInput})))
     expect(race.map(r=>r.status()).sort()).toEqual([201,409])
     expect((await race.find(r=>r.status()===409)!.json()).code).toBe('window_taken')
+    // Advance only Queue's business clock to the actual booked window. JWT time stays real.
+    async function queueAt(instant: string) {
+      const host = backend('../tests', 'Turnora.Queue.BrowserHost', 15003, {
+        TestInstant: instant, ConnectionStrings__Queue: 'Data Source=' + join(dir, 'queue.db'),
+      })
+      await ready(host, 'http://localhost:15003/health/ready')
+      return host
+    }
+    await stop(recoveredQueue)
+    let releaseRead!: () => void
+    const readGate = new Promise<void>(resolve => { releaseRead = resolve })
+    await page.route('**/api/v1/queue', async route => { await readGate; await route.continue() }, {times:1})
+    await page.getByRole('button', { name: 'Queue board' }).click()
+    await expect(page.getByText('Loading counter status…')).toBeVisible()
+    releaseRead()
+    await expect(page.getByRole('alert')).toBeVisible()
+    const inWindow = await queueAt(input.startUtc)
+    const command = (path: string, auth: Record<string,string>, version?: number, key = randomUUID()) =>
+      request.post(gateway + path, { headers: { ...auth, 'Idempotency-Key': key,
+        ...(version ? { 'If-Match': '"' + version + '"' } : {}) }, data: {} })
+    const target = '/visits/' + booked.visitId
+    expect((await request.get(gateway+'/queue')).status()).toBe(401)
+    expect((await request.get(gateway+'/queue',{headers:customerHeaders})).status()).toBe(403)
+    for (const path of ['/check-in','/complete','/no-show']) {
+      expect((await command(target+path, customerHeaders, 1)).status()).toBe(403)
+      expect((await command(target+path, foreignHeaders, 1)).status()).toBe(404)
+    }
+    expect((await command(target+'/cancel', arrivalHeaders, 1)).status()).toBe(404)
+    expect((await command(target+'/cancel', foreignHeaders, 1)).status()).toBe(404)
+    expect((await command(target+'/check-in', headers)).status()).toBe(428)
+    expect((await command(target+'/check-in', headers, 2)).status()).toBe(412)
+    expect((await command('/queue/dispatch',customerHeaders)).status()).toBe(403)
+    expect((await command('/queue/dispatch',foreignHeaders)).status()).toBe(409)
+
+    await page.getByRole('button', {name:'Refresh queue'}).click()
+    await page.getByRole('button', { name: 'Confirm check-in' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(page.getByText('Token 2 · Device consultation')).toBeVisible()
+    await inspect('queue-board')
+    const activeCommand = page.waitForResponse(r => r.url().endsWith('/queue/dispatch') && r.status() === 200)
+    await page.getByRole('button', { name: 'Call next and start service' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+    const dispatch = await activeCommand
+    const firstActive = await dispatch.json()
+    expect(firstActive.tokenNumber).toBe(1)
+    const replayKey = (await dispatch.request().headerValue('idempotency-key'))!
+    const staffAuthorization = (await dispatch.request().headerValue('authorization'))!
+    const duplicate = await request.post(gateway+'/queue/dispatch', {headers:{Authorization:staffAuthorization,'Idempotency-Key':replayKey},data:{}})
+    expect(duplicate.status()).toBe(200)
+    expect(await duplicate.json()).toEqual(firstActive)
+    expect((await command('/queue/dispatch', headers)).status()).toBe(409)
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await signIn('customer@example.test', businessId)
+    await page.getByRole('button', { name: 'My visit' }).click()
+    await expect(page.getByText('1 ahead', { exact: true })).toBeVisible()
+    await expect(page.getByText('Token 2', {exact:true})).toBeVisible()
+    await expect(page.getByText('Estimated wait · ' + firstActive.offeringSnapshot.durationMinutes + ' min', {exact:true})).toBeVisible()
+    await inspect('queue-tracker')
+    expect((await command('/visits/'+firstActive.visitId+'/complete', headers, firstActive.version)).status()).toBe(200)
+    const next = await command('/queue/dispatch', headers)
+    expect(next.status()).toBe(200)
+    expect((await next.json()).visitId).toBe(booked.visitId)
+    await page.clock.fastForward(16000)
+    await expect(page.getByText('In service', { exact: true })).toBeVisible()
+    await inspect('at-counter')
+    await page.getByRole('button', { name:'Sign out' }).click()
+    await signIn('staff@example.test', businessId)
+    await page.getByRole('button', { name:'Queue board' }).click()
+    await page.getByRole('button', { name:'Complete service' }).click()
+    await page.getByRole('dialog').getByRole('button', {name:'Confirm',exact:true}).click()
+    await expect(page.getByRole('heading', { name:'Closed today 2' })).toBeVisible()
+    await inspect('closed-today')
+
+    // A second tenant's unclaimed reservation closes only after the window ends.
+    await stop(inWindow)
+    await queueAt(booked.reservedEndUtc)
+    const winner = await race.find(r => r.status() === 201)!.json()
+    const missed = await command('/visits/'+winner.visitId+'/no-show', foreignHeaders, 1)
+    expect(missed.status()).toBe(200)
+    expect((await missed.json()).state).toBe('NoShow')
+    const newWalkIn = await request.post(gateway+'/visits/walk-ins', {headers:{...headers,'Idempotency-Key':randomUUID()},
+      data:{customerId:booked.customerId,offeringId:offering.offeringId}})
+    expect(newWalkIn.status()).toBe(201)
+    await page.getByRole('button', {name:'Sign out'}).click()
+    await signIn('customer@example.test', businessId)
+    await page.getByRole('button', {name:'My visit'}).click()
+    await page.getByRole('button', {name:'Cancel visit'}).click()
+    await page.getByRole('dialog').getByRole('button', {name:'Go back'}).click()
+    await expect(page.getByText('Waiting', {exact:true})).toBeVisible()
+    await page.getByRole('button', {name:'Cancel visit'}).click()
+    await page.getByRole('dialog').getByRole('button', {name:'Confirm', exact:true}).click()
+    await expect(page.getByText('Cancelled', {exact:true})).toBeVisible()
     expect(errors).toEqual([])
   } finally {
     for (const child of hosts.reverse()) await stop(child)

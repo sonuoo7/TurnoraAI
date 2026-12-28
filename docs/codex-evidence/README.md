@@ -17,4 +17,6 @@ For later entries, record date, task or short prompt excerpt, Codex contribution
 
 A booking-race entry, for example, should identify the two simultaneous requests, the observed response counts and the committed rows. Record the result after running the test. Keep competition submission materials local until the owner authorizes sharing.
 
+[Phase 6 queue operations](phase-06-queue.md) records the HTTP board, customer tracking and transition validation.
+
 [Phase 5 calendar and intake](phase-05-intake.md) records the booking and walk-in verification and links to the new screen captures.

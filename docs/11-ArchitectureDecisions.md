@@ -35,6 +35,10 @@ ADR-01 through ADR-10 are proposed for owner review. ADR-11 records the owner's 
 
 A changed decision should record its date, owner, rationale, affected contracts and migration or test implications. Open product questions are recorded in [MVP scope](12-MVP-Scope.md).
 
+## Phase 6 decisions
+
+The existing check-in sequence is both the FIFO ordering key and the customer-visible token within a business. A token persists after closure. Reservations acquire it only when staff confirm physical presence. Use one atomic dispatch command from Waiting to InService. Compute estimates at read time from immutable duration snapshots and the elapsed active-service time. Publish the current observation time with the estimate. The operator board and open customer tracker poll authorized HTTP resources. Messaging integration remains at days 17–20.
+
 ## Phase 5 decisions
 
 Use a 09:00–17:00 UTC calendar for the local fixture. A trusted per-tenant configuration may supply another fixed, non-DST zone and daily interval. Begin the seven-date horizon in that zone. Compare UTC instants under the Queue write lock. Staff use an existing customer UUID for intake, verified by Identity. Successful intake receipts live in Queue and replay before repeat directory lookup. The browser retains its command key across same-input retries within the form.

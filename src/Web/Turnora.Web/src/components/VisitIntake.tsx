@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Workspace } from './CatalogWorkspace'
 import type { Availability, Visit } from '../services/catalogSession'
 import { Field, Icon, Notice } from './Interface'
+import { CustomerTracker } from './QueueFlow'
 import { PendingIcon } from './Motion'
 
 function clockTime(utc: string, zone: string) {
@@ -45,6 +46,22 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
     void load()
     return () => { current = false }
   }, [customer, session, date, reload])
+  // Staff can register a walk-in while the customer is reading the arrival form.
+  useEffect(() => {
+    if (!customer || visit) return
+    let current = true
+    async function discover() {
+      if (document.hidden || sending.current) return
+      try {
+        const mine = await session.mine()
+        if (current && mine.visit) setVisit(mine.visit)
+      } catch (e) { if (current) setError(e instanceof Error ? e.message : 'Could not check for a visit.') }
+    }
+    const timer = globalThis.setInterval(discover, 15000)
+    document.addEventListener('visibilitychange', discover)
+    return () => { current = false; globalThis.clearInterval(timer); document.removeEventListener('visibilitychange', discover) }
+  }, [customer, session, visit])
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (sending.current) return
@@ -60,6 +77,7 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save the visit.') }
     finally { sending.current = false; setBusy(false) }
   }
+  if (visit && customer) return <CustomerTracker key={visit.visitId} initial={visit} session={session} onNew={() => { setVisit(null); setReload(n => n + 1) }} />
   if (visit) return <section className="panel editor visit-panel">
     <p className="kicker">{visit.state === 'Booked' ? 'Arrival reserved' : 'Walk-in registered'}</p>
     <h2>{visit.offeringSnapshot.name}</h2>

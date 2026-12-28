@@ -27,6 +27,8 @@ public sealed class VisitRow
     public long? ReservedStartUtc { get; set; }
     public long? ReservedEndUtc { get; set; }
     public long? CheckedInAt { get; set; }
+    public long? StartedAt { get; set; }
+    public long? EndedAt { get; set; }
     public long? CheckInSequence { get; set; }
 }
 public sealed class History

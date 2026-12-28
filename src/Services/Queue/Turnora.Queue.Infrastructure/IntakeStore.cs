@@ -1,18 +1,19 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Turnora.Queue.Application;
 using Turnora.Queue.Domain;
 
 namespace Turnora.Queue.Infrastructure;
 
-public sealed class IntakeStore(QueueDb db, TimeProvider clock) : IIntakeStore
+public sealed partial class IntakeStore(QueueDb db, TimeProvider clock) : IIntakeStore, IFlowStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static DateTimeOffset? Instant(long? value) => value.HasValue ? DateTimeOffset.FromUnixTimeMilliseconds(value.Value) : null;
     private static Visit View(VisitRow row) => new(row.VisitId, row.OfferingId, row.CustomerId,
         JsonSerializer.Deserialize<Snapshot>(row.SnapshotJson, Json)!, row.State, row.Version,
-        Instant(row.ReservedStartUtc), Instant(row.ReservedEndUtc), Instant(row.CheckedInAt));
+        Instant(row.ReservedStartUtc), Instant(row.ReservedEndUtc), Instant(row.CheckedInAt), Instant(row.StartedAt), Instant(row.EndedAt), TokenNumber: row.CheckInSequence);
 
     private async Task<Counter> FindCounter(Guid tenant, CancellationToken ct) =>
         await db.Counters.SingleOrDefaultAsync(x => x.BusinessId == tenant, ct) ?? throw new IntakeFault(404, "calendar_missing");
@@ -23,8 +24,19 @@ public sealed class IntakeStore(QueueDb db, TimeProvider clock) : IIntakeStore
     {
         var rows = id.HasValue ? db.Visits.Where(x => x.BusinessId == actor.Tenant && x.VisitId == id) : Open(actor.Tenant);
         if (actor.Customer || !id.HasValue) rows = rows.Where(x => x.CustomerId == actor.Subject);
-        var row = await rows.AsNoTracking().SingleOrDefaultAsync(ct);
-        return row == null ? null : View(row);
+        // A deferred transaction holds one read snapshot without taking the SQLite writer lock.
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await using var snapshot = connection.BeginTransaction(deferred: true);
+            await using var transaction = await db.Database.UseTransactionAsync(snapshot, ct);
+            var row = await rows.AsNoTracking().SingleOrDefaultAsync(ct);
+            var visit = row == null ? null : await CommandView(row, clock.GetUtcNow(), ct);
+            await snapshot.CommitAsync(ct);
+            return visit;
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
     }
     public async Task<Availability> Windows(Guid tenant, DateOnly date, CancellationToken ct)
     {
@@ -70,21 +82,28 @@ public sealed class IntakeStore(QueueDb db, TimeProvider clock) : IIntakeStore
             ReservedEndUtc = arrival.Reservation?.EndUtc.ToUnixTimeMilliseconds(), CheckedInAt = arrival.CheckedInAt?.ToUnixTimeMilliseconds(),
             CheckInSequence = arrival.Sequence };
         db.Visits.Add(row);
-        db.VisitHistory.Add(new History { BusinessId = tenant, VisitId = row.VisitId, Version = 1,
-            Action = c.Operation, ActorId = c.Actor.Subject, OccurredAt = time });
-        var eventId = Guid.NewGuid();
-        var envelope = new { eventId, type = "VisitChanged", schemaVersion = 1, businessId = tenant,
-            aggregateId = row.VisitId, aggregateVersion = 1, occurredAt = Instant(time),
-            data = new { c.CustomerId, previousState = (string?)null, row.State, action = c.Operation } };
-        db.Outbox.Add(new PendingEvent { EventId = eventId, BusinessId = tenant, VisitId = row.VisitId,
-            Version = 1, Body = JsonSerializer.Serialize(envelope, Json), TraceParent = Activity.Current?.Id,
-            TraceState = Activity.Current?.TraceStateString, NextAttemptAt = time });
-        var visit = View(row);
-        db.Receipts.Add(new CommandReceipt { BusinessId = tenant, ActorId = c.Actor.Subject, Key = c.Key,
-            Operation = c.Operation, Fingerprint = c.Fingerprint, Body = JsonSerializer.Serialize(visit, Json),
-            Status = 201, ETag = "\"1\"", CreatedAt = time });
+        var visit = await CommandView(row, now, ct);
+        Record(row, visit, null, c.Operation, c.Actor.Subject, c.Key, c.Fingerprint, 201, time);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return visit;
+    }
+
+    private void Record(VisitRow row, Visit visit, string? previousState, string action, Guid actor, Guid key,
+        string fingerprint, int status, long time)
+    {
+        var tenant = row.BusinessId;
+        db.VisitHistory.Add(new History { BusinessId = tenant, VisitId = row.VisitId, Version = row.Version,
+            Action = action, ActorId = actor, OccurredAt = time });
+        var eventId = Guid.NewGuid();
+        var envelope = new { eventId, type = "VisitChanged", schemaVersion = 1, businessId = tenant,
+            aggregateId = row.VisitId, aggregateVersion = row.Version, occurredAt = Instant(time),
+            data = new { row.CustomerId, previousState, row.State, action } };
+        db.Outbox.Add(new PendingEvent { EventId = eventId, BusinessId = tenant, VisitId = row.VisitId,
+            Version = row.Version, Body = JsonSerializer.Serialize(envelope, Json), TraceParent = Activity.Current?.Id,
+            TraceState = Activity.Current?.TraceStateString, NextAttemptAt = time });
+        db.Receipts.Add(new CommandReceipt { BusinessId = tenant, ActorId = actor, Key = key,
+            Operation = action, Fingerprint = fingerprint, Body = JsonSerializer.Serialize(visit, Json),
+            Status = status, ETag = $"\"{row.Version}\"", CreatedAt = time });
     }
 }

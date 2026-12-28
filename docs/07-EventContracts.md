@@ -38,4 +38,6 @@ Example payload on first check-in of a booking:
 
 Add optional fields within v1 and ignore unknown fields. Introduce a new routing key and separate consumer binding for a breaking schema, with a migration plan to avoid duplicate user notices. Optional IoT observations use a separate namespace and cannot command the queue.
 
+Phase 6 also records checkedIn, started, completed, cancelled and markedNoShow in the local outbox with previous and new states. Replaying a successful command records no additional event.
+
 Phase 5 persists the booked and walkedIn envelopes with trace context in Queue's transaction. Delivery and consumer processing remain on the days 17–20 roadmap.

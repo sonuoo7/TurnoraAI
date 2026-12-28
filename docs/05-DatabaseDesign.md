@@ -58,6 +58,10 @@ LoginAttempts stores optional known user ID, attempted business ID, time and out
 
 The Phase 4 InitialBusiness migration creates Businesses, Offerings and CommandReceipts. Both dependent tables reference their own tenant profile. Offering validation trims plain text, preserves checklist order, and enforces the documented length, count and duration bounds. Each successful create and its receipt commit together under one SQLite write transaction. Receipts store the normalized payload fingerprint, original status and response, and UTC creation time. Retention covers the demo lifetime. Tenant profiles come from trusted configuration keyed by the same UUID as Identity membership.
 
+## Phase 6 migration
+
+VisitServiceTimes adds nullable UTC epoch-millisecond StartedAt and EndedAt to Visits. Existing Phase 5 rows retain their IDs, reservations, receipts and check-in sequences. The visible token is the existing business-local check-in sequence. Completion, cancellation and no-show set EndedAt. All state changes persist the new version, history, pending envelope and command receipt in the same transaction.
+
 ## Critical Queue indexes
 
 - Unique (businessId, customerId) for states Booked, Waiting and InService enforces one open visit.

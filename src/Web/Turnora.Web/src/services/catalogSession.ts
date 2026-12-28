@@ -1,6 +1,11 @@
 export type Offering = { offeringId: string; name: string; durationMinutes: number; checklist: string[] }
 export type Availability = { zone: string; items: { startUtc: string; endUtc: string }[] }
-export type Visit = { visitId: string; state: string; reservedStartUtc: string | null; reservedEndUtc: string | null; offeringSnapshot: Omit<Offering, 'offeringId'> }
+export type FlowAction = 'check-in' | 'dispatch' | 'complete' | 'cancel' | 'no-show'
+export type QueueBoard = { active: Visit | null; waiting: Visit[]; booked: Visit[]; closedToday: Visit[]; asOfUtc: string }
+export type Visit = { visitId: string; customerId: string; version: number; tokenNumber: number | null;
+  state: 'Booked' | 'Waiting' | 'InService' | 'Completed' | 'Cancelled' | 'NoShow';
+  aheadCount: number | null; estimatedWaitMinutes: number | null; asOfUtc: string | null;
+  startedAt: string | null; endedAt: string | null; reservedStartUtc: string | null; reservedEndUtc: string | null; offeringSnapshot: Omit<Offering, 'offeringId'> }
 type Pair = { accessToken: string; refreshToken: string; expiresIn: number }
 export type Profile = { email: string; userId: string; businessId: string; role: 'Owner' | 'Operator' | 'Customer' }
 export type Business = { businessId: string; displayName: string }
@@ -17,6 +22,11 @@ async function checked(response: Response) {
     window_taken: 'Another customer booked this window. Refresh availability to choose another.',
     visit_open: 'This customer already has an open visit.',
     invalid_window: 'Select a future window within the next seven calendar dates.',
+    counter_busy: 'A service is already in progress.',
+    queue_empty: 'There are no checked-in customers to call.',
+    illegal_transition: 'This action is unavailable for the current visit status.',
+    outside_window: 'Check the arrival window before trying this action.',
+    stale_version: 'Another person updated this visit. Review the refreshed status.',
     calendar_missing: 'The business calendar has not been configured.',
     directory_unavailable: 'A required service is temporarily unavailable. Try again.',
     forbidden: 'Your account cannot perform this action.',
@@ -93,6 +103,14 @@ export class CatalogSession {
   async create(input: Omit<Offering, 'offeringId'>, key: string): Promise<Offering> {
     const request = post(input)
     return (await this.request('offerings', { ...request, headers: { ...request.headers, 'Idempotency-Key': key } })).json()
+  }
+  async board(): Promise<QueueBoard> { return (await this.request('queue')).json() }
+  async visit(id: string): Promise<Visit> { return (await this.request('visits/' + id)).json() }
+  async transition(action: FlowAction, visit: Visit | undefined, key: string): Promise<Visit> {
+    const path = action === 'dispatch' ? 'queue/dispatch' : 'visits/' + visit!.visitId + '/' + action
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': key }
+    if (visit) headers['If-Match'] = '"' + visit.version + '"'
+    return (await this.request(path, { method: 'POST', headers, body: '{}' })).json()
   }
   async mine(): Promise<{ visit: Visit | null }> { return (await this.request('visits/mine')).json() }
   async windows(date: string): Promise<Availability> { return (await this.request('windows?date=' + encodeURIComponent(date))).json() }

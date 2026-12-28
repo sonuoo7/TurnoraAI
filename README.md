@@ -2,7 +2,7 @@
 
 Turnora AI helps a small service business answer three customer questions before the counter gets busy. What should I bring? When should I arrive? How many checked-in customers are ahead of me?
 
-**Status** — Phase 5 adds arrival reservations and walk-in intake to the signed-in service catalog. Owners publish service durations and preparation checklists. Customers and operators can read their business's catalog. [Phase 4 validation](docs/codex-evidence/phase-04-business.md)
+**Phase 6** adds a staff queue board and customer tracking to the signed-in catalog. The first physically checked-in customer starts service when staff choose **Call next and start service** at an available counter. [Phase 6 validation](docs/codex-evidence/phase-06-queue.md)
 
 The [landing page](http://localhost:5173/) links to [tenant sign-in](http://localhost:5173/catalog). The catalog includes searchable service cards, expected duration and a preparation checklist for each service. Owners also see catalog totals and a creation form. The [screen gallery](docs/codex-evidence/phase-04-business.md#screen-gallery) shows all six screens at desktop, laptop, tablet and mobile sizes.
 
@@ -148,6 +148,14 @@ dotnet run --project src/Services/Queue/Turnora.Queue.Api --launch-profile http
 
 Queue applies its own migration at startup. The optional ConnectionStrings__Queue setting selects its SQLite file. [Queue readiness](http://localhost:5003/health/ready) · [Queue development OpenAPI](http://localhost:5003/openapi/v1.json) · [Phase 5 verification](docs/codex-evidence/phase-05-intake.md)
 
+### Operate the Phase 6 queue
+
+Start the five local hosts listed above. If a previous demo is running on ports 5000–5003 and 5173, stop it from its terminals before starting the new demo. The helper requires **PowerShell 7** (`pwsh`), which can be invoked from Windows PowerShell 5.1. To run the validated Release configuration, build with `dotnet build Turnora.slnx -c Release` and append `-Configuration Release` to the Identity, Business, Queue and Gateway helper commands. Queue automatically upgrades its own SQLite file.
+
+1. An Owner or Operator opens **Queue board** in the catalog. Check in a booked customer during their arrival window, or use **Walk-in intake** for a present customer. Both receive the next token for that business.
+2. The Customer opens **My visit** to see their token, number ahead and approximate wait. The open tracker and staff board refresh via authenticated HTTP every 15 seconds while visible, and offer a manual refresh.
+3. Staff call next at the idle counter and complete the active visit. Customers or staff may cancel a booked or waiting visit. Staff may close an unclaimed reservation as a no-show at or after its end. Closed visits appear on the board for the business-local day.
+
 ### Local customer fixture
 
 For a local customer demonstration, register a synthetic customer through Ocelot after the owner has been provisioned. The following PowerShell commands prompt for credentials, keep the token in memory, and discard the temporary variables after registration. Then sign in at `/catalog` with the new customer account and the same business UUID.
@@ -168,7 +176,7 @@ try {
 
 ### Browser and live API test
 
-Build the solution in Debug, run `npm ci` in the web directory, and stop any development processes listening on 5000, 5001, 5002, 5003 and 5173. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
+Build the solution, run `npm ci` in the web directory, and keep test ports 15000–15003 and 15173 free. Set `$env:TURNORA_TEST_CONFIGURATION = 'Release'` when testing a Release build. The test starts its own native hosts, creates temporary keys and databases, and removes the fixtures on exit. With Microsoft Edge installed, run from `src/Web/Turnora.Web` in PowerShell.
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
