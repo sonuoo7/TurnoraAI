@@ -54,11 +54,7 @@ internal static class CatalogEndpoints
                 context.Response.Headers.RetryAfter = "1";
                 await ApiErrors.Problem(context, 503, "store_busy");
             }
-            catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
-            {
-                app.Logger.LogError("Business request {TraceId} failed with {ErrorType}", context.TraceIdentifier, error.GetType().Name);
-                await ApiErrors.Problem(context, 500, "internal_error");
-            }
+
         });
     }
 }

@@ -1,0 +1,32 @@
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13138
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: ${env:TURNORA_BIND:-127.0.0.1}:14328
+processors:
+  batch:
+    timeout: 500ms
+    send_batch_size: 128
+exporters:
+  otlp_http:
+    endpoint: http://${env:TURNORA_VIEWER:-127.0.0.1}:14318
+  prometheus:
+    endpoint: ${env:TURNORA_BIND:-127.0.0.1}:19464
+    metric_expiration: 2m
+service:
+  telemetry:
+    metrics:
+      level: none
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp_http]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]

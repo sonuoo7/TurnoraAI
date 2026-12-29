@@ -103,3 +103,7 @@ erDiagram
 ```
 
 The relationship is logical. Each service migrates and queries its own SQLite file. Preserve the local Data Protection key ring to keep existing customer cursors readable. If a cursor becomes invalid, fetch the first page again.
+
+## Phase 8 store diagnostics
+
+No schema or ownership change. The existing Queue outbox trace parent travels with the corresponding visit change. The oldest unpublished age uses the matching business, visit and version in local history and a UTC timestamp. Notification deduplication remains local. Readiness checks never apply migrations. Start each service normally to run its migrations before accepting requests. Compose mounts a separate /data volume for each SQLite service, including SQLite journal files.

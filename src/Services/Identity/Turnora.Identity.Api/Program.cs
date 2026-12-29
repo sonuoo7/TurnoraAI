@@ -16,6 +16,7 @@ public class Program
         builder.AddIdentity();
         var app = builder.Build();
         await app.InitializeStore();
+        app.UseRequestLog();
         app.UseApiErrors();
         app.Use(async (context, next) =>
         {
@@ -27,12 +28,7 @@ public class Program
                 context.Response.Headers.RetryAfter = "1";
                 await ApiErrors.Problem(context, 503, "store_busy");
             }
-            catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
-            {
-                app.Logger.LogError("Identity request {TraceId} failed with {ErrorType}",
-                    context.TraceIdentifier, error.GetType().Name);
-                await ApiErrors.Problem(context, 500, "internal_error");
-            }
+
         });
         app.MapTurnoraEndpoints();
         app.UseAuthentication();

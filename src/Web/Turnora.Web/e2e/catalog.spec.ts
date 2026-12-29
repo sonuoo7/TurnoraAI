@@ -40,7 +40,7 @@ async function removeFixture(dir: string) {
 test('two tenants use the real gateway, Identity and durable catalog', async ({ page, request }) => {
   for (const port of [15000, 15001, 15002, 15003, 15004, 15173]) await requireFree(port)
   const web = process.cwd()
-  const evidence = resolve(web, '../../../docs/codex-evidence/phase-07-screens')
+  const evidence = resolve(web, '../../../docs/codex-evidence/phase-08-screens')
   await mkdir(evidence, { recursive: true })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.name))
@@ -86,9 +86,9 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
         }
       })
       expect(layout, screen + ' ' + width).toEqual({ overflow: false, outside: 0, covered: [] })
-      if (['queue-board', 'queue-tracker', 'at-counter', 'closed-today'].includes(screen)) await page.screenshot({
+      if (['booking', 'queue-board', 'queue-tracker', 'at-counter', 'closed-today'].includes(screen)) await page.screenshot({
         path: join(evidence, screen + '-' + width + '.png'),
-        mask: [page.locator('.flow-row small').filter({hasText: /^Customer /})],
+        mask: [page.locator('.customer-id code'), page.locator('.flow-row small').filter({hasText: /^Customer /})],
         maskColor: '#d5dfd9',
         animations: 'disabled',
         fullPage: true,
@@ -228,7 +228,7 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     for (const route of config.Routes)
       for (const host of route.DownstreamHostAndPorts) host.Port += 10000
     await writeFile(join(dir, 'ocelot.json'), JSON.stringify(config))
-    const proxy = backend('Gateway', 'Turnora.Gateway', 15000, {}, dir)
+    const proxy = backend('Gateway', 'Turnora.Gateway', 15000, { ASPNETCORE_ENVIRONMENT: 'Production' }, dir)
     const vite = start(process.execPath, [join(web, 'node_modules/vite/bin/vite.js'), '--config', 'e2e/vite.config.ts'], web)
     await Promise.all([
       ready(firstQueue, 'http://localhost:15003/health/ready'),
@@ -392,6 +392,11 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     await page.getByRole('searchbox').fill('')
     await page.getByRole('button', { name: 'Sign out' }).click()
     await stop(firstBusiness)
+    const interrupted = await request.get(gateway + '/offerings', {headers})
+    expect(interrupted.status()).toBe(503)
+    expect(interrupted.headers()['retry-after']).toBeTruthy()
+    expect(interrupted.headers()['content-type']).toContain('application/problem+json')
+    expect((await interrupted.json()).traceId).toBe(interrupted.headers()['x-correlation-id'])
     const restarted = business(false)
     await ready(restarted, 'http://localhost:15002/health/ready')
     await signIn('customer@example.test', businessId)
@@ -418,17 +423,40 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
         await request.get('http://localhost:15000/internal/v1/offerings/' + randomUUID(), { headers })
       ).status(),
     ).toBe(404)
-    await page.getByRole('button', {name:'My visit'}).click()
+    await page.getByRole('button', {name:'Choose arrival time'}).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel('Service', {exact:true})).toHaveValue(offering.offeringId)
+    await expect(page.getByLabel('Before arrival')).toContainText('Before you arrive')
     const date = new Date(Date.now() + 86400000).toISOString().slice(0,10)
+    // Fail one availability read without replaying the booking command.
+    await expect(page.locator('.visit-panel')).toHaveAttribute('aria-busy', 'false')
+    const requestedDay = (url: URL) => url.pathname === '/api/v1/windows' && url.searchParams.get('date') === date
+    await page.route(requestedDay, route => route.fulfill({
+      status: 503, contentType: 'application/problem+json', body: JSON.stringify({ code: 'dependency_unavailable' }),
+    }), { times: 1 })
     await page.getByLabel('Arrival date').fill(date)
+    await expect(page.getByRole('button', { name: 'Book arrival' })).toBeDisabled()
+    const refresh = page.getByRole('button', { name: 'Refresh availability' })
+    await expect(refresh).toBeVisible()
+    await refresh.click()
     const slots = page.getByLabel(/Available arrival windows/)
     await expect(slots.locator('option')).toHaveCount(17)
     await page.getByLabel('Service', {exact:true}).selectOption(offering.offeringId)
     await slots.selectOption({index:1})
+    await expect(page.getByText(/This reserves arrival only/)).toBeVisible()
     await inspect('booking')
+    let saves = 0
+    await page.route('**/api/v1/visits/bookings', async route => {
+      saves++
+      await pause(250)
+      await route.continue()
+    })
     const saved = page.waitForResponse(r => r.url().endsWith('/visits/bookings') && r.status() === 201)
     await page.getByRole('button', {name:'Book arrival'}).click()
+    await expect(page.getByRole('button',{name:'Book arrival'})).toBeDisabled()
     const confirmation = await saved
+    expect(saves).toBe(1)
+    await page.unroute('**/api/v1/visits/bookings')
     const booked = await confirmation.json()
     expect(booked.state).toBe('Booked')
     await expect(page.getByText('Arrival reserved', {exact:true})).toBeVisible()
@@ -528,7 +556,9 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     expect((await command(target+'/cancel', arrivalHeaders, 1)).status()).toBe(404)
     expect((await command(target+'/cancel', foreignHeaders, 1)).status()).toBe(404)
     expect((await command(target+'/check-in', headers)).status()).toBe(428)
-    expect((await command(target+'/check-in', headers, 2)).status()).toBe(412)
+    const stale = await command(target+'/check-in', headers, 2)
+    expect(stale.status()).toBe(412)
+    expect((await stale.json()).code).toBe('stale_version')
     expect((await command('/queue/dispatch',customerHeaders)).status()).toBe(403)
     expect((await command('/queue/dispatch',foreignHeaders)).status()).toBe(409)
 
@@ -557,6 +587,9 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
     await page.getByRole('button', { name: 'Call next and start service' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
     const dispatch = await activeCommand
+    const trace = await dispatch.headerValue('x-correlation-id')
+    expect(trace).toMatch(/^[0-9a-f]{32}$/)
+    if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) console.info('Dispatch trace ' + trace)
     const firstActive = await dispatch.json()
     expect(firstActive.tokenNumber).toBe(1)
     const replayKey = (await dispatch.request().headerValue('idempotency-key'))!
@@ -598,6 +631,8 @@ test('two tenants use the real gateway, Identity and durable catalog', async ({ 
         await expect.poll(brokerStatus, {timeout:15000}).toBe(200)
         console.info('Pause the disposable AMQP fixture now.')
         await expect.poll(brokerStatus, {timeout:45000}).toBe(503)
+        expect((await request.get('http://localhost:15003/health/ready')).status()).toBe(200)
+        expect((await request.get('http://localhost:15004/health/ready')).status()).toBe(200)
       }
       await stop(notifier)
       await expect(page.locator('.link-Reconnecting, .link-Polling')).toBeVisible()

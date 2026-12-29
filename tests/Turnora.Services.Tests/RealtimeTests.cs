@@ -1,4 +1,6 @@
+using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
+using Turnora.Observability;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
@@ -72,6 +74,18 @@ public sealed class RealtimeTests : IAsyncLifetime
     [Fact]
     public async Task LostConfirmKeepsTheSameIdAndBacksOff()
     {
+        using var listener = new MeterListener();
+        long retries = 0;
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument == Telemetry.Retries) subscriber.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, count, tags, _) =>
+        {
+            foreach (var tag in tags)
+                if (tag is { Key: "stage", Value: "publish" }) Interlocked.Add(ref retries, count);
+        });
+        listener.Start();
         var sender = new Transport();
         await Assert.ThrowsAsync<IOException>(() => Publisher.PublishDue(sender,default));
         var row = await Queue.Outbox.AsNoTracking().SingleAsync();
@@ -81,6 +95,7 @@ public sealed class RealtimeTests : IAsyncLifetime
         await Queue.Outbox.ExecuteUpdateAsync(x => x.SetProperty(r => r.NextAttemptAt,0L));
         sender.Fail = false;
         await Publisher.PublishDue(sender,default);
+        Assert.Equal(1, retries);
         Assert.Equal(new[] { change.EventId.ToString(), change.EventId.ToString() }, sender.Ids);
         Assert.NotNull((await Queue.Outbox.SingleAsync()).PublishedAt);
         Assert.Equal(0, await Publisher.PublishDue(sender,default));

@@ -1,3 +1,4 @@
+using Turnora.Observability;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -10,8 +11,17 @@ namespace Turnora.Notification.Api;
 public sealed class NoticeConsumer(BrokerSettings settings, BrokerStatus status, IServiceScopeFactory scopes,
     FlowHints hints, ILogger<NoticeConsumer> log) : BrokerWorker(settings, status, log)
 {
+    private long nextSample;
+    private static readonly System.Diagnostics.Metrics.Gauge<long> Parked =
+        Telemetry.Metrics.CreateGauge<long>("turnora.messaging.parked.depth", "{message}");
+
     protected override async Task<int> Drain(BrokerSession session, CancellationToken ct)
     {
+        if (Environment.TickCount64 >= nextSample)
+        {
+            Parked.Record(await session.Channel.MessageCountAsync(Settings.Queue + ".parked", ct));
+            nextSample = Environment.TickCount64 + 5000;
+        }
         for (var i = 0; i < Settings.BatchSize; i++)
         {
             var delivery = await session.Channel.BasicGetAsync(Settings.Queue, false, ct);
@@ -26,25 +36,26 @@ public sealed class NoticeConsumer(BrokerSettings settings, BrokerStatus status,
         IDictionary<string,object?>? headers, CancellationToken ct)
     {
         var attempt = headers?.TryGetValue("attempt", out var number) == true && number is int count && count >= 0 ? count : 0;
+        var started = Stopwatch.GetTimestamp();
+        var parent = headers?.TryGetValue("traceparent",out var field) == true && field is byte[] value && value.Length == 55
+            ? Encoding.ASCII.GetString(value) : null;
+        using var activity = Telemetry.Message("notification.consume",ActivityKind.Consumer,parent,Settings.Queue);
         var trace = new Dictionary<string,object?>();
-        foreach (var name in new[] { "traceparent", "tracestate" })
-            if (headers?.TryGetValue(name, out var field) == true && field is byte[] value && value.Length <= 512)
-                trace[name] = Encoding.UTF8.GetString(value);
-        using var activity = new Activity("notification.consume");
-        if (trace.TryGetValue("traceparent", out var parent) && ActivityContext.TryParse((string?)parent,
-            trace.GetValueOrDefault("tracestate") as string, out var context))
-            activity.SetParentId(context.TraceId, context.SpanId, context.TraceFlags);
-        activity.Start();
+        if (activity?.Id != null) trace["traceparent"] = activity.Id;
+        else if (ActivityContext.TryParse(parent,null,out _)) trace["traceparent"] = parent;
 
         async Task Redirect(string reason, bool transient)
         {
             var retry = transient && attempt < BrokerSession.RetrySeconds.Length;
             var target = Settings.Queue + (retry ? ".retry." + BrokerSession.RetrySeconds[attempt] : ".parked");
+            activity?.SetStatus(ActivityStatusCode.Error);
+            activity?.SetTag("turnora.outcome", reason);
+            if (retry) Telemetry.Retries.Add(1, new KeyValuePair<string,object?>("stage","consume"));
             trace["attempt"] = retry ? attempt + 1 : attempt;
             trace["reason"] = reason;
             var messageId = Guid.TryParse(id, out var parsed) ? parsed.ToString() : "invalid";
             await publisher.Send("", target, body, messageId, trace, ct);
-            log.LogWarning("Redirected {EventId} to {Destination} for {Reason}", messageId, target, reason);
+            log.LogWarning("Delivery {Operation} returned {Outcome} on attempt {Attempt}", "redirect",reason,attempt);
         }
 
         VisitChanged change;
@@ -64,11 +75,12 @@ public sealed class NoticeConsumer(BrokerSettings settings, BrokerStatus status,
             await Redirect("store_failure", true);
             return;
         }
-        log.LogInformation("Committed visit notice {EventId}", change.EventId);
+        Telemetry.Processing.Record(Stopwatch.GetElapsedTime(started).TotalSeconds,new KeyValuePair<string,object?>("stage","consume"));
+        log.LogInformation("Committed {Operation} for visit version {Version}", "notification.consume", change.AggregateVersion);
         try { await hints.Send(change, ct); }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            log.LogWarning("Live refresh unavailable for {EventId}", change.EventId);
+            log.LogWarning("Live refresh unavailable for {Operation}", "notification.consume");
         }
     }
 }

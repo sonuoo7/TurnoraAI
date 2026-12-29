@@ -26,7 +26,7 @@ internal static class BusinessHosting
             c.BaseAddress = new Uri(config["Services:Identity"] ?? "http://localhost:5001");
             c.Timeout = TimeSpan.FromSeconds(2);
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        builder.Services.AddHealthChecks().AddCheck<BusinessHealth>("business-store", tags: ["ready"]);
+        builder.Services.AddHealthChecks().AddCheck<StoreProbe<BusinessDb>>("business-store", tags: ["ready"]);
         builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 16384);
         builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = false);
     }
@@ -50,11 +50,4 @@ internal static class BusinessHosting
         }
         await db.SaveChangesAsync(ct);
     }
-}
-
-internal sealed class BusinessHealth(BusinessDb db) : IHealthCheck
-{
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct) =>
-        await db.Database.CanConnectAsync(ct) && !(await db.Database.GetPendingMigrationsAsync(ct)).Any()
-            ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
 }

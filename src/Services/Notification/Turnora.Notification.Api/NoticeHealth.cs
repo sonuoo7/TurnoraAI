@@ -1,11 +1,10 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Turnora.Observability;
 
 namespace Turnora.Notification.Api;
 
 internal sealed class NoticeHealth(NoticeDb db) : IHealthCheck
 {
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct) =>
-        await db.Database.CanConnectAsync(ct) && !(await db.Database.GetPendingMigrationsAsync(ct)).Any()
-            ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct) =>
+        StoreProbe<NoticeDb>.Check(db, ct);
 }

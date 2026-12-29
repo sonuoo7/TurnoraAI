@@ -86,3 +86,27 @@ sequenceDiagram
 ```
 
 The browser uses WebSockets through the same origin and Ocelot. Authenticated HTTP polling supplies fallback and periodic reconciliation. One Notification host owns all hub connections. Adding hosts would require an approved fan-out strategy. The broker can be offline while Queue commits commands. See [delivery behavior](07-EventContracts.md).
+
+## Phase 8 local deployment and telemetry
+
+The Windows processes and the Compose project run the same Gateway and service binaries. Vite proxies the native web app. The container web server proxies the same API and hub paths through Ocelot. Each stateful service has an independent persistent SQLite directory. Queue and Notification keep writing their own stores when messaging is down.
+
+```mermaid
+flowchart LR
+  Web[React via Vite or nginx] --> Gateway[Ocelot]
+  Gateway --> Identity
+  Gateway --> Business
+  Gateway --> Queue
+  Gateway --> Notification
+  Queue -->|confirmed publication| Broker[RabbitMQ]
+  Broker -->|delivery| Notification
+  Gateway -. OTLP .-> Collector
+  Queue -. OTLP .-> Collector
+  Notification -. OTLP .-> Collector
+  Identity -. OTLP .-> Collector
+  Business -. OTLP .-> Collector
+  Collector -->|trace batches| Jaeger
+  Collector -->|metrics| Scrape[Loopback Prometheus endpoint]
+```
+
+The full local stack includes the five mandatory ASP.NET hosts, web app, broker, viewer and collector. The optional Intelligence scaffold stays outside the demonstration. In-memory traces and recent metrics are disposable. Neither exporter availability nor broker connectivity participates in the visit transaction.

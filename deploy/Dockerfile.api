@@ -1,0 +1,18 @@
+FROM mcr.microsoft.com/dotnet/sdk:9.0.321 AS build
+WORKDIR /source
+COPY Directory.Build.props global.json ./
+COPY src/BuildingBlocks/ src/BuildingBlocks/
+COPY src/Services/ src/Services/
+COPY src/Gateway/ src/Gateway/
+ARG PROJECT
+RUN dotnet publish "$PROJECT" -c Release -p:UseAppHost=false --no-self-contained -o /publish
+
+FROM mcr.microsoft.com/dotnet/aspnet:9.0
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data && chown app:app /data
+WORKDIR /app
+COPY --from=build /publish/ .
+USER app
+HEALTHCHECK --interval=10s --timeout=4s --start-period=30s --retries=6 \
+    CMD curl -fsS "http://127.0.0.1:$ASPNETCORE_HTTP_PORTS/health/ready" >/dev/null || exit 1

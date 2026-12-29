@@ -48,3 +48,11 @@ Use a 09:00–17:00 UTC calendar for the local fixture. A trusted per-tenant con
 **ADR-Phase7 · Confirmed outbox delivery and durable notices.** Queue owns the same SQLite transaction as before. A local database lease and confirmed, mandatory AMQP publication allow recovery without holding a write lock on a network call. Exactly one notice per consumer/event is enforced in Notification's transaction. AMQP delivery is at least once. The native demo uses durable quorum queues on a single RabbitMQ node. This supports restart recovery but provides no replica redundancy.
 
 **ADR-Phase7 · HTTP reconciliation.** The gateway proxies negotiation and WebSockets to one SignalR instance. Clients use the existing serialized access-token rotation, authorized HTTP reads, reconnect and visibility refresh, and a 15-second fallback. A delayed lower visit version cannot roll the board back by applying a hint. The service never accepts a queue command over the hub. Delivery is in-app only.
+
+## Phase 8 decisions
+
+**ADR-Phase8 · Local readiness and separate delivery diagnostics.** Keep liveness cheap. Measure each service's own store and migrations for readiness. Expose AMQP connectivity and pending age independently so an interruption cannot disqualify a working Queue API. Clients continue to read authoritative HTTP state.
+
+**ADR-Phase8 · Optional local telemetry.** Use OpenTelemetry HTTP instrumentation, EF command lifecycle events and explicit messaging spans with the existing outbox parent. An optional HTTP/protobuf exporter feeds a local Collector, Jaeger memory storage and a Prometheus scrape endpoint. Application JSON logs stay on stdout. Trace continuity survives asynchronous work. The viewer has bounded retention and no audit role.
+
+**ADR-Phase8 · Compose overlay.** Retain the standalone broker file and the Windows helper. A separate Compose project, independent keys and private named volumes prevent the container demo from using the native databases. The same-origin reverse proxy serves the React build and forwards authenticated HTTP and WebSockets through Ocelot. No cloud account or additional expenditure is required.

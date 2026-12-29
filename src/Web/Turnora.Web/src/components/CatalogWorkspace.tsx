@@ -127,6 +127,7 @@ export function CatalogWorkspace({
   signOut: () => void
   busy: boolean
 }) {
+  const [selectedService, setSelectedService] = useState('')
   const [view, setView] = useState<View>('catalog')
   const [collapsed, setCollapsed] = useState(false)
   const [sort, setSort] = useState('name')
@@ -141,7 +142,8 @@ export function CatalogWorkspace({
   if (sort === 'duration') filtered.sort((a, b) => a.durationMinutes - b.durationMinutes)
   const intakeTitle = profile.role === 'Customer' ? 'My visit' : 'Walk-in intake'
   const title = view === 'queue' ? 'Queue board' : view === 'intake' ? intakeTitle : view === 'catalog' ? 'Service catalog' : view === 'create' ? 'New service' : view.name
-  const nav = (next: View) => {
+  const nav = (next: View, startWith = '') => {
+    setSelectedService(startWith)
     setView(next)
     setSuccess('')
     setQuery('')
@@ -230,7 +232,7 @@ export function CatalogWorkspace({
             )}
           </div>
           {success && <Notice>{success}</Notice>}
-          {view === 'queue' && profile.role !== 'Customer' ? <OperatorBoard session={workspace.session} /> : view === 'intake' ? <VisitIntake workspace={workspace} /> : view === 'create' && owner ? (
+          {view === 'queue' && profile.role !== 'Customer' ? <OperatorBoard session={workspace.session} /> : view === 'intake' ? <VisitIntake workspace={workspace} selectedService={selectedService} /> : view === 'create' && owner ? (
             <OfferingForm
               session={workspace.session}
               onCancel={() => nav('catalog')}
@@ -267,10 +269,20 @@ export function CatalogWorkspace({
                 <div className="divider" />
                 <small>Provided by</small>
                 <h3>{business.displayName}</h3>
+                <button className="btn primary service-cta" onClick={() => nav('intake', view.offeringId)}>
+                  {profile.role === 'Customer' ? 'Choose arrival time' : 'Start walk-in intake'} <Icon name="arrow" />
+                </button>
               </aside>
             </div>
           ) : (
             <>
+              {profile.role !== 'Customer' && <div className="counter-shortcuts">
+                <div><small>Counter operations</small><strong>Manage today's visits</strong></div>
+                <div className="flow-actions">
+                  <button className="btn outline" onClick={() => nav('intake')}>Walk-in desk</button>
+                  <button className="btn primary" onClick={() => nav('queue')}>Open board <Icon name="arrow" /></button>
+                </div>
+              </div>}
               {owner && (
                 <div className="summary">
                   {(

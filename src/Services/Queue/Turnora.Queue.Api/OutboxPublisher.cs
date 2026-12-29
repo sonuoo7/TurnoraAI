@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Turnora.Observability;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Turnora.Messaging;
@@ -28,19 +30,22 @@ public sealed class OutboxPublisher(BrokerSettings settings, BrokerStatus status
             var owned = pending.Where(x => x.NextAttemptAt == lease && x.Attempts == row.Attempts + 1);
             try
             {
+                using var publish = Telemetry.Message("visit.publish",ActivityKind.Producer,row.TraceParent,Settings.RoutingKey);
                 var headers = new Dictionary<string,object?>();
-                if (row.TraceParent != null) headers["traceparent"] = row.TraceParent;
-                if (row.TraceState != null) headers["tracestate"] = row.TraceState;
+                if ((publish?.Id ?? row.TraceParent) is { } parent) headers["traceparent"] = parent;
+                if (row.Attempts > 0) Telemetry.Retries.Add(1, new KeyValuePair<string,object?>("stage","publish"));
+                var start = Stopwatch.GetTimestamp();
                 await publisher.Send(Settings.Exchange, Settings.RoutingKey, Encoding.UTF8.GetBytes(row.Body), row.EventId.ToString(), headers, ct);
+                Telemetry.Processing.Record(Stopwatch.GetElapsedTime(start).TotalSeconds,new KeyValuePair<string,object?>("stage","publish"));
                 var confirmed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 await owned.ExecuteUpdateAsync(u => u.SetProperty(x => x.PublishedAt, confirmed),ct);
-                log.LogDebug("Confirmed visit event {EventId}", row.EventId);
+                log.LogInformation("Outbox confirmed {Operation} attempt {Attempt}", "visit.publish", row.Attempts + 1);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 var retry = DateTimeOffset.UtcNow.AddSeconds(Math.Min(60, 1 << Math.Min(row.Attempts,6))).ToUnixTimeMilliseconds();
                 await owned.ExecuteUpdateAsync(u => u.SetProperty(x => x.NextAttemptAt, retry),ct);
-                log.LogWarning("Visit event {EventId} due again at {RetryAt} after {Failure}", row.EventId, retry, ex.GetType().Name);
+                log.LogWarning("Retrying {Operation} after {ErrorType}", "visit.publish", ex.GetType().Name);
                 throw;
             }
         }

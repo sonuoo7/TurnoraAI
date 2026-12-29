@@ -25,6 +25,7 @@ public class Program
         services.AddSingleton(BrokerSettings.From(builder.Configuration));
         services.AddSingleton<BrokerStatus>();
         services.AddHostedService<OutboxPublisher>();
+        services.AddHostedService<PendingAge>();
         services.AddHealthChecks().AddCheck<BrokerStatus>("amqp", tags: ["broker"]);
         services.AddHttpContextAccessor();
         services.AddScoped<QueueDirectory>();
@@ -32,7 +33,7 @@ public class Program
         services.AddScoped<IIntakeStore, IntakeStore>();
         services.AddScoped<IFlowStore, IntakeStore>();
         services.AddScoped<Intake>();
-        services.AddHealthChecks().AddCheck<QueueHealth>("queue-store", tags: ["ready"]);
+        services.AddHealthChecks().AddCheck<StoreProbe<QueueDb>>("queue-store", tags: ["ready"]);
         foreach (var (name, port) in new[] { ("Identity", 5001), ("Business", 5002) })
             services.AddHttpClient(name, c => {
                 c.BaseAddress = new Uri(builder.Configuration["Services:" + name] ?? $"http://localhost:{port}");
@@ -59,11 +60,15 @@ public class Program
             }
             await db.SaveChangesAsync();
         }
+        app.UseRequestLog();
         app.UseApiErrors();
         app.Use(async (context, next) => {
             context.Response.Headers.CacheControl = "private, no-store";
             try { await next(); }
             catch (IntakeFault fault) {
+                if (context.Request.Path == "/api/v1/queue/dispatch" && fault.Status == 409)
+                    Telemetry.Conflicts.Add(1, new KeyValuePair<string,object?>("turnora.outcome",fault.Code));
+
                 if (fault.Status == 503) context.Response.Headers.RetryAfter = "1";
                 await ApiErrors.Problem(context, fault.Status, fault.Code);
             }
@@ -74,10 +79,7 @@ public class Program
                 context.Response.Headers.RetryAfter = "1";
                 await ApiErrors.Problem(context, 503, "store_busy");
             }
-            catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested) {
-                app.Logger.LogError("Queue request {TraceId} failed with {ErrorType}", context.TraceIdentifier, error.GetType().Name);
-                await ApiErrors.Problem(context, 500, "internal_error");
-            }
+
         });
         app.MapTurnoraEndpoints();
         app.UseAuthentication();
@@ -85,24 +87,9 @@ public class Program
         app.MapIntake();
         app.MapGet("/health/outbox", async (QueueDb db, CancellationToken ct) =>
         {
-            var oldest = await (from row in db.Outbox
-                                where row.PublishedAt == null
-                                join history in db.VisitHistory
-                                    on new { row.BusinessId, row.VisitId, row.Version }
-                                    equals new { history.BusinessId, history.VisitId, history.Version }
-                                select (long?)history.OccurredAt).MinAsync(ct);
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            return new { oldestPendingSeconds = oldest.HasValue ? Math.Max(0, now - oldest.Value) / 1000 : 0 };
+            return new { oldestPendingSeconds = await PendingAge.Seconds(db,ct) };
         });
         app.MapHealthChecks("/health/broker", new() { Predicate = r => r.Tags.Contains("broker") });
         await app.RunAsync();
     }
-}
-
-internal sealed class QueueHealth(QueueDb db) : Microsoft.Extensions.Diagnostics.HealthChecks.IHealthCheck
-{
-    public async Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult> CheckHealthAsync(
-        Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext context, CancellationToken ct) =>
-        await db.Database.CanConnectAsync(ct) && !(await db.Database.GetPendingMigrationsAsync(ct)).Any()
-            ? Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy() : Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Unhealthy();
 }

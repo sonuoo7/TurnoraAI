@@ -2,6 +2,20 @@
 
 Turnora AI helps a small service business answer three customer questions before the counter gets busy. What should I bring? When should I arrive? How many checked-in customers are ahead of me?
 
+## Project constraints
+
+The hackathon budget is **₹0 in additional spending** for development, testing, AI, maps, mobile, infrastructure and hosting. Keep the full demo runnable locally without paid APIs, subscriptions, billing activation, purchased domains or trials that require a card. Any expense or external deployment requires advance owner approval.
+
+Native Windows startup uses [catalog-demo.ps1](scripts/catalog-demo.ps1) and PowerShell 7. From Windows PowerShell 5.1, invoke it with `pwsh -File`. Docker is optional for native startup. Use a local RabbitMQ instance to demonstrate durable delivery and live updates.
+
+The [roadmap](docs/10-DevelopmentRoadmap.md) separates the ten-phase MVP from proposed extensions. Each extension requires its own approval. See [AGENTS.md](AGENTS.md) for engineering and review rules.
+
+## Delivery status
+
+The owner manually tested, approved, committed and pushed Phase 7 (`60450b0`). Phase 8 is authorized for the original days 21–24 scope only.
+
+**Phase 8** is ready for owner review. Customers can take the selected service and preparation list into booking, recover from unavailable windows and follow progress through recent updates. The board shows counter availability and queue counts. See [native and Compose startup](#phase-8-local-demo) and [test results, screenshots and trace](docs/codex-evidence/phase-08-observability-deployment.md).
+
 **Phase 7** adds live operator and customer refresh, a customer inbox and RabbitMQ recovery. [Run the live stack](#phase-7-local-startup) · [Validation and screenshots](docs/codex-evidence/phase-07-realtime-notifications.md)
 
 **Phase 6** adds a staff queue board and customer tracking to the signed-in catalog. The first physically checked-in customer starts service when staff choose **Call next and start service** at an available counter. [Phase 6 validation](docs/codex-evidence/phase-06-queue.md)
@@ -39,7 +53,7 @@ pwsh -File ./scripts/catalog-demo.ps1 Credentials
 
 Open the [visit guide](http://localhost:5173/) or [catalog sign-in](http://localhost:5173/catalog). Use the Owner account to create an offering, then sign out and use the Customer account to open its checklist. Startup commands for the other foundation hosts appear below.
 
-Use a stable .NET 9 SDK with an up-to-date ASP.NET Core 9 runtime, Node 24 and npm. Docker with Compose v2 is optional for the local RabbitMQ instance. Run commands from the repository root unless indicated.
+Use .NET SDK 9.0.321 with a compatible ASP.NET Core 9 runtime, Node 24 and npm. Docker with Compose v2 is optional for the local RabbitMQ instance. Run commands from the repository root unless indicated.
 
 ```sh
 dotnet restore Turnora.slnx
@@ -245,6 +259,56 @@ Ocelot on 5000 proxies `GET /api/v1/notifications` and SignalR at `/hubs/v1/flow
 
 Queue and Notification share the **configuration names** under `RabbitMQ__`. Port, VirtualHost, Tls, Exchange, RoutingKey, Queue, PollMilliseconds and BatchSize default to 5672, /, false, turnora.events, queue.visit.changed.v1, notification.visit.v1, 500 and 32. The publisher and consumer default to disabled. Disabling consumption preserves existing HTTP functionality. Health checks are local to each host. Check `/health/broker` on 5003 and 5004 for AMQP, `/health/outbox` on 5003 for the oldest pending age in seconds and `/health/ready` for host/store availability. See [Phase 7 validation](docs/codex-evidence/phase-07-realtime-notifications.md) for the isolated live test commands and failure drills.
 
+## Phase 8 local demo
+
+### Native Windows
+
+Use the [existing six-terminal walkthrough](#phase-7-local-startup) with .NET SDK 9.0.321, a local RabbitMQ 4 broker and synthetic accounts. From Windows PowerShell 5.1 run the helper through `pwsh -File`. Use a fresh workspace if another demo owns the Release files, databases or ports. Vite serves [the catalog](http://localhost:5173/catalog) and forwards API and hub traffic to Gateway on 5000. Identity, Business, Queue and Notification use 5001–5004. Windows loopback HTTP is the development profile.
+
+For a traced run, start these **optional** local binaries from the repository root in separate terminals. Use an existing installation or an owner-approved portable distribution. The verified versions are Jaeger 2.23.0 and OpenTelemetry Collector 0.167.0. The default configuration binds to loopback.
+
+```powershell
+jaeger.exe --config=deploy/observability/jaeger.yaml
+otelcol.exe --config=deploy/observability/collector.yaml
+```
+
+Before starting each of the five .NET processes, set the following in that terminal. Leave the endpoint unset for native use without export.
+
+```powershell
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:14328'
+$env:OTEL_METRIC_EXPORT_INTERVAL = '5000'
+```
+
+Open [Jaeger](http://127.0.0.1:16688) and [metrics](http://127.0.0.1:19464/metrics). In Edge's Network panel read only X-Correlation-ID from a successful dispatch response. Wait for the notification, allow a few seconds for export, then run the following from the root.
+
+```powershell
+pwsh -File ./scripts/inspect-trace.ps1 -TraceId (Read-Host 'Dispatch correlation ID')
+Invoke-RestMethod http://localhost:5003/health/details
+Invoke-RestMethod http://localhost:5003/health/outbox
+```
+
+See [the captured trace](docs/codex-evidence/phase-08-dispatch.png). Compare /health/live and /health/ready on each host. If a store is unready, check the data directory, key paths and migrations. When only /health/broker fails on 5003 or 5004, restore the AMQP connection and watch oldestPendingSeconds fall. Keep the outbox intact.
+
+### Optional local Compose stack
+
+Use a free, already available Linux container engine with Compose v2 or later. The broker-only command remains separate. The complete overlay uses the project name below, separate private volumes, a dedicated owner and a temporary localhost certificate. Run from the root in a clean PowerShell 7 session. Unset conflicting DEMO_* and RABBITMQ_* environment overrides first. Restrict the ignored secrets/compose-demo folder to the demo user. Keep its files between starts. Rendering configuration without --quiet may print passwords.
+
+```powershell
+pwsh -File ./scripts/catalog-demo.ps1 Init -Compose
+$stack = @('-p','turnora-phase8','--env-file','secrets/compose-demo/.env','-f','compose.yaml','-f','deploy/compose.phase8.yaml')
+docker compose @stack config --quiet
+docker compose @stack up --build -d --wait
+docker compose @stack ps
+pwsh -File ./scripts/catalog-demo.ps1 RegisterCustomer -Compose
+pwsh -File ./scripts/catalog-demo.ps1 Credentials -Compose
+```
+
+Use [the same-origin demo](https://localhost:18080/catalog) on localhost. The helper trusts only the generated local certificate for that registration client. Inspect the certificate fingerprint against secrets/compose-demo/localhost.pem before accepting it in the disposable demo browser. No system certificate is installed. The demo certificate lasts 45 days. To replace it, stop this stack and move just the localhost certificate and its matching localhost-key.pem to a secure backup, then rerun Init -Compose. Keep the JWT keys and account fixture paired with the existing data.
+
+The reverse proxy exposes the React build, /api/v1 and /hubs/v1/flow. No separate API ports are published. The local observability URLs match the native option. The broker defaults to loopback 35672 and its UI to 35673 for this fixture. Do not start both viewers on the same ports. Use `docker compose @stack down` to stop the isolated project while retaining named volumes. Use the same project and fixture to restart. Secrets in the environment are visible to local container administrators.
+
+Docker was unavailable for the Phase 8 review. The overlay passed Compose configuration checks. Image pulls, builds and container startup still require an engine.
+
 ## Repository layout
 
 ```text
@@ -278,6 +342,6 @@ Serilog writes structured JSON to the console. Identity, Business and Queue each
 | How will one developer deliver and verify it? | [Testing strategy](docs/09-TestingStrategy.md) · [Roadmap](docs/10-DevelopmentRoadmap.md) · [Decision record](docs/11-ArchitectureDecisions.md) |
 | How should contributors work and record evidence? | [Agent guidance](AGENTS.md) · [Codex evidence](docs/codex-evidence/README.md) |
 
-The proposed stack is React with TypeScript, Ocelot, ASP.NET Core on .NET 9, EF Core with a private SQLite database per service, JWT, RabbitMQ, SignalR, Docker Compose, Serilog and OpenTelemetry. The core demonstration runs on one machine with zero paid APIs or hosted infrastructure. Local Ollama and simulated MQTT are separate stretch goals.
+The approved stack uses React with TypeScript, Ocelot, ASP.NET Core on .NET 9, EF Core with a private SQLite database per service, JWT, RabbitMQ, SignalR, Docker Compose, Serilog and OpenTelemetry. Local Ollama and simulated MQTT remain optional and require separate approval.
 
 Start review with the booking promise and dispatch rule. A booking reserves an arrival window. Once a customer checks in, the counter serves checked-in customers in arrival order. These choices determine the UI wording, transaction boundaries and acceptance tests.

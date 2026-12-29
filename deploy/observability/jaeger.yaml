@@ -1,0 +1,30 @@
+extensions:
+  jaeger_storage:
+    backends:
+      local:
+        memory:
+          max_traces: 5000
+  jaeger_query:
+    storage:
+      traces: local
+    grpc:
+      endpoint: 127.0.0.1:16689
+    http:
+      endpoint: ${env:TURNORA_BIND:-127.0.0.1}:16688
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: ${env:TURNORA_BIND:-127.0.0.1}:14318
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: local
+service:
+  telemetry:
+    metrics:
+      level: none
+  extensions: [jaeger_storage, jaeger_query]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [jaeger_storage_exporter]

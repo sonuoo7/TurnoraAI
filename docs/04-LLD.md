@@ -89,3 +89,11 @@ sequenceDiagram
 OutboxPublisher selects due pending events, takes a 45-second lease by comparing the current attempt number and due time, then sends outside the SQLite transaction. Completion updates match both lease and incremented attempt. A failure reschedules that row. Shutdown or crash leaves a lease eligible for reclamation after expiry. The AMQP channel has one owner and reconnects with fresh topology and confirm tracking.
 
 NoticeConsumer pulls bounded batches with explicit acknowledgements. NoticeDb.Record commits the inbox and immutable customer notice before FlowHints addresses any group. Live send failure does not roll back history. A duplicate marker skips both insertion and fan-out. NoticeQuery reads only the two authenticated dimensions before pagination. The UI fetches estimates even when a hint concerns another customer, since a counter change can affect everyone in line.
+
+## Phase 8 request and recovery path
+
+1. The request middleware normalizes the method and route, measures elapsed time and emits one structured completion record. The problem handler assigns the current trace ID and maps unhandled failures before response headers start. Domain handlers keep their own fault codes and concurrency semantics.
+2. Ocelot selects the configured service host for each fixed downstream port. Its HTTP client propagates a child span. The API service validates JWT membership and applies the normal business rules.
+3. EF command lifecycle events start and stop client spans only inside an activity. Queue records the W3C parent on the existing outbox row. Publishing after commit and consuming the delivery create separate producer and consumer spans. Only a durable inbox commit permits the success hint.
+4. React carries the selected offering into arrival selection. Changing date clears the chosen window. A failed availability read keeps booking disabled until a successful read and a new selection. Submission guards protect the command. Operators refresh the board after competing writes. Changes to visit state update guidance and history via authorized reads.
+5. Startup migrates each store. Ready checks verify connectivity, pending migrations and a trivial query. AMQP connectivity and oldest pending event age are independent diagnostics. The API can serve a valid dispatch during an outage.

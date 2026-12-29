@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using Turnora.Observability;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Turnora.Identity.Infrastructure;
 
@@ -9,7 +9,6 @@ internal sealed class StoreHealth(IdentityDb db, TokenIssuer issuer) : IHealthCh
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct)
     {
         issuer.ValidateConfiguration();
-        return await db.Database.CanConnectAsync(ct) && !(await db.Database.GetPendingMigrationsAsync(ct)).Any()
-            ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+        return await StoreProbe<IdentityDb>.Check(db,ct);
     }
 }

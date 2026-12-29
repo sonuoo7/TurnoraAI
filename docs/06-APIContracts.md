@@ -48,3 +48,17 @@ The five implemented Queue routes are GET /windows, POST /visits/bookings, POST 
 The browser posts to `/hubs/v1/flow/negotiate?negotiateVersion=1` with its bearer header and upgrades via `GET /hubs/v1/flow` on the same origin. Ocelot proxies both. The access token query parameter is valid only for the WebSocket upgrade at that exact path. The server closes the socket on JWT expiry. An unexpected Origin is rejected with 403. Missing or invalid credentials fail authentication. HTTP polling remains the fallback transport for authoritative reads.
 
 `GET /api/v1/notifications` requires active Customer membership and returns private, non-cacheable data. Invalid, foreign or tampered cursors and invalid limits return 400. Fetch a fresh first page on reconnect. The tracker uses Queue state for actions, and shows recent customer history separately. Queue v1 endpoints and their concurrency preconditions are unchanged. Service-local probes are documented in the [runbook](../README.md#phase-7-local-startup).
+
+## Phase 8 HTTP diagnostics
+
+The gateway and APIs send X-Correlation-ID on responses processed by the shared middleware. API failures use application/problem+json with the existing code and a matching traceId. Preserve domain-specific errors, version preconditions and rate limits. Empty authentication and permission failures return generic 401 and 403 problems. An unavailable downstream can return 503 with Retry-After. Refresh stale state before another command. Retain the same idempotency key and payload when retrying an uncertain submission. A local proxy failure before Gateway may lack a trace ID.
+
+Internal host probes are outside /api/v1. Keep them off the public gateway route table.
+
+| Request | Interpretation |
+| --- | --- |
+| GET /health/live | 200 Healthy while the process serves HTTP. |
+| GET /health/ready | 200 Healthy or 503 with a bounded check report. Store connectivity and applied migrations gate store owners. Production Gateway checks its verification key. |
+| GET /health/details | JSON status and checks with name, status and reason. Read the body for dependency state. |
+| GET /health/broker | Queue and Notification only. Check the separate AMQP connection status. |
+| GET /health/outbox | Queue only. oldestPendingSeconds describes the oldest unpublished change, zero when drained or younger than a second. |

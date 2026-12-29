@@ -11,7 +11,11 @@ export type Profile = { email: string; userId: string; businessId: string; role:
 export type Business = { businessId: string; displayName: string }
 
 async function send(path: string, init: RequestInit = {}) {
-  return fetch('/api/v1/' + path, { ...init, cache: 'no-store', credentials: 'omit', redirect: 'error' })
+  try {
+    return await fetch('/api/v1/' + path, { ...init, cache: 'no-store', credentials: 'omit', redirect: 'error' })
+  } catch {
+    throw new Error('Unable to connect. Check your connection, then try again.')
+  }
 }
 
 async function checked(response: Response) {
@@ -35,7 +39,24 @@ async function checked(response: Response) {
     not_found: 'The requested record is unavailable in this business.',
     key_reused: 'This request has already been used for different service details.',
   }
-  throw new Error(messages[body.code] ?? `Request failed (HTTP ${response.status}). Please try again.`)
+  const fallback: Record<number, string> = {
+    400: 'Check the form values and try again.',
+    401: 'Please sign in again to continue.',
+    403: 'Your account cannot perform this action.',
+    404: 'This item is unavailable. Refresh and try again.',
+    409: 'The queue changed. Review the latest status before trying again.',
+    412: 'This visit changed. Refresh before confirming again.',
+    428: 'Refresh the visit to get the latest version.',
+    429: 'Too many requests. Wait a moment before trying again.',
+    500: 'We could not finish that request. Please try again.',
+    502: 'A required service is temporarily unavailable. Try again.',
+    503: 'A required service is temporarily unavailable. Try again.',
+    504: 'The service took too long. Refresh before trying again.',
+  }
+  const message = messages[body?.code] ?? fallback[response.status] ?? 'Request failed. Please try again.'
+  const trace = response.headers.get('X-Correlation-ID')
+  throw new Error(response.status >= 500 && trace && /^[a-f0-9]{32}$/.test(trace)
+    ? message + ' Reference ' + trace.slice(0, 12) : message)
 }
 
 function post(body: unknown): RequestInit {

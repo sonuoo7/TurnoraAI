@@ -31,7 +31,7 @@ public static class BearerSecurity
                 ValidIssuer = Issuer(config), ValidAudience = Audience(config),
                 ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true,
                 ValidateIssuerSigningKey = true, RequireSignedTokens = true, RequireExpirationTime = true,
-                IssuerSigningKey = path is null ? null : LoadKey(path, false),
+                IssuerSigningKey = string.IsNullOrWhiteSpace(path) ? null : LoadKey(path, false),
                 ValidAlgorithms = [SecurityAlgorithms.RsaSha256], ClockSkew = TimeSpan.Zero,
                 RoleClaimType = "role", NameClaimType = "sub"
             };

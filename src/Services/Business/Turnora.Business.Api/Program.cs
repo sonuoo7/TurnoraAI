@@ -11,6 +11,7 @@ public class Program
         builder.AddCatalog();
         var app = builder.Build();
         await app.InitializeCatalog();
+        app.UseRequestLog();
         app.UseCatalogErrors();
         app.MapTurnoraEndpoints();
         app.UseAuthentication();

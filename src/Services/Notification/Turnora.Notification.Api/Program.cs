@@ -37,6 +37,7 @@ public class Program
         await using (var scope = app.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<NoticeDb>().Database.MigrateAsync();
 
+        app.UseRequestLog();
         app.UseApiErrors();
         app.UseFlowSockets();
         app.MapTurnoraEndpoints();

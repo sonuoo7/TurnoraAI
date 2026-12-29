@@ -1,0 +1,160 @@
+# Overlay for compose.yaml. Paths resolve from the repository root.
+x-api: &api
+  restart: unless-stopped
+  secrets: [verification]
+x-common: &common
+  Jwt__PublicKeyPath: /run/secrets/verification
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:14328
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
+x-events: &events
+  RabbitMQ__Enabled: "true"
+  RabbitMQ__Host: rabbitmq
+  RabbitMQ__User: ${RABBITMQ_USER:?Run Init -Compose}
+  RabbitMQ__Password: ${RABBITMQ_PASSWORD:?Run Init -Compose}
+
+services:
+  identity:
+    <<: *api
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      args:
+        PROJECT: src/Services/Identity/Turnora.Identity.Api
+    command: ["dotnet", "Turnora.Identity.Api.dll"]
+    environment:
+      <<: *common
+      ASPNETCORE_HTTP_PORTS: "5001"
+      ConnectionStrings__Identity: Data Source=/data/identity.db
+      Jwt__PrivateKeyPath: /run/secrets/signing
+      Identity__Bootstrap__0__BusinessId: ${DEMO_BUSINESS:?Run Init -Compose}
+      Identity__Bootstrap__0__Email: ${DEMO_OWNER:?Run Init -Compose}
+      Identity__Bootstrap__0__Password: ${DEMO_PASSWORD:?Run Init -Compose}
+      Identity__Bootstrap__0__Role: Owner
+    secrets: [verification, signing]
+    volumes:
+      - identity-data:/data
+
+  business:
+    <<: *api
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      args:
+        PROJECT: src/Services/Business/Turnora.Business.Api
+    command: ["dotnet", "Turnora.Business.Api.dll"]
+    environment:
+      <<: *common
+      ASPNETCORE_HTTP_PORTS: "5002"
+      ConnectionStrings__Business: Data Source=/data/business.db
+      Services__Identity: http://identity:5001
+      Business__Profiles__0__BusinessId: ${DEMO_BUSINESS:?Run Init -Compose}
+      Business__Profiles__0__DisplayName: Turnora Demo Studio
+    volumes:
+      - business-data:/data
+    depends_on:
+      identity: { condition: service_healthy }
+
+  queue:
+    <<: *api
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      args:
+        PROJECT: src/Services/Queue/Turnora.Queue.Api
+    command: ["dotnet", "Turnora.Queue.Api.dll"]
+    environment:
+      <<: [*common, *events]
+      ASPNETCORE_HTTP_PORTS: "5003"
+      ConnectionStrings__Queue: Data Source=/data/queue.db
+      Services__Identity: http://identity:5001
+      Services__Business: http://business:5002
+      Queue__Counters__0__BusinessId: ${DEMO_BUSINESS:?Run Init -Compose}
+    volumes:
+      - queue-data:/data
+    depends_on:
+      identity: { condition: service_healthy }
+      business: { condition: service_healthy }
+
+  notification:
+    <<: *api
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      args:
+        PROJECT: src/Services/Notification/Turnora.Notification.Api
+    command: ["dotnet", "Turnora.Notification.Api.dll"]
+    environment:
+      <<: [*common, *events]
+      ASPNETCORE_HTTP_PORTS: "5004"
+      ConnectionStrings__Notification: Data Source=/data/notification.db
+      Services__Identity: http://identity:5001
+      Web__Origin: https://localhost:18080
+    volumes:
+      - notification-data:/data
+    depends_on:
+      identity: { condition: service_healthy }
+
+  gateway:
+    <<: *api
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+      args:
+        PROJECT: src/Gateway/Turnora.Gateway
+    command: ["dotnet", "Turnora.Gateway.dll"]
+    environment:
+      <<: *common
+      ASPNETCORE_HTTP_PORTS: "5000"
+      Web__Origin: https://localhost:18080
+      Downstream__identity: identity
+      Downstream__business: business
+      Downstream__queue: queue
+      Downstream__notification: notification
+    depends_on:
+      identity: { condition: service_healthy }
+      business: { condition: service_healthy }
+      queue: { condition: service_healthy }
+      notification: { condition: service_healthy }
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    ports: ["127.0.0.1:18080:443"]
+    secrets: [demo-cert, demo-key]
+    depends_on:
+      gateway: { condition: service_healthy }
+
+  viewer:
+    image: jaegertracing/jaeger:2.23.0
+    command: ["--config=/config/jaeger.yaml"]
+    environment:
+      TURNORA_BIND: 0.0.0.0
+    volumes: ["./deploy/observability/jaeger.yaml:/config/jaeger.yaml:ro"]
+    ports: ["127.0.0.1:16688:16688"]
+
+  collector:
+    image: otel/opentelemetry-collector:0.167.0
+    command: ["--config=/config/collector.yaml"]
+    environment:
+      TURNORA_BIND: 0.0.0.0
+      TURNORA_VIEWER: viewer
+    volumes: ["./deploy/observability/collector.yaml:/config/collector.yaml:ro"]
+    ports: ["127.0.0.1:19464:19464"]
+    depends_on: [viewer]
+
+secrets:
+  demo-cert:
+    file: ./secrets/compose-demo/localhost.pem
+  demo-key:
+    file: ./secrets/compose-demo/localhost-key.pem
+  verification:
+    file: ./secrets/compose-demo/public.pem
+  signing:
+    file: ./secrets/compose-demo/private.pem
+
+volumes:
+  identity-data:
+  business-data:
+  queue-data:
+  notification-data:

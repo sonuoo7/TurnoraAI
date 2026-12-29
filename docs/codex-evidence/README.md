@@ -22,3 +22,5 @@ A booking-race entry, for example, should identify the two simultaneous requests
 [Phase 5 calendar and intake](phase-05-intake.md) records the booking and walk-in verification and links to the new screen captures.
 
 [Phase 7 live delivery](phase-07-realtime-notifications.md) covers transactional delivery, durable customer notices, authorized hub groups, Edge recovery and responsive screenshots.
+
+[Phase 8 local observability and deployment](phase-08-observability-deployment.md) records the Edge walkthrough, real broker interruption, database health, correlated errors, 73 backend passes, responsive gallery and a captured Ocelot-to-Notification trace. Compose runtime verification is open.

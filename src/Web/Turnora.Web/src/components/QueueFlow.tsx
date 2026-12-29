@@ -92,7 +92,7 @@ export function VisitHistory({ session }: { session: CatalogSession }) {
   }, [refresh, session])
   return <details className="visit-history">
     <summary>Recent visit updates</summary>
-    {error ? <p role="status">History unavailable. Queue tracking continues.</p> :
+    {error ? <div><p role="status">History unavailable. Queue tracking continues.</p><button type="button" className="btn outline" disabled={loading} onClick={refresh}>Retry history</button></div> :
       !data && loading ? <p>Loading updates…</p> :
       data?.items.length ? <ol>{data.items.map(item => <li key={item.noticeId}>
         <strong>{states[item.state]}</strong> · {stamp(item.occurredAt)}
@@ -109,6 +109,15 @@ function VisitUpdate({ state }: { state: Visit['state'] }) {
   return visible ? <div className="flow-update" role="status">Visit updated · {states[state]}</div> : null
 }
 
+const guidance: Record<Visit['state'], string> = {
+  Booked: 'Show your reservation at the counter during the arrival window. Staff will check you in.',
+  Waiting: 'Stay near the counter. Your place follows the order of physical check-in.',
+  InService: 'Your turn has started. Please stay with the service team.',
+  Completed: 'Your visit is complete. Review the updates below or plan your next visit.',
+  Cancelled: 'You can now choose a new arrival window.',
+  NoShow: 'Your arrival window has closed. Ask staff about a walk-in or plan another visit.',
+}
+
 function VisitStatus({ visit }: { visit: Visit }) {
   return <span className={'flow-status status-' + visit.state} key={visit.state}>{states[visit.state]}</span>
 }
@@ -118,15 +127,16 @@ export function OperatorBoard({ session }: { session: CatalogSession }) {
   const { data, error, refresh, loading } = useQueueRead(read)
   const link = useFlow(session, refresh)
   const command = useQueueAction(session, refresh)
+  const ready = data && !data.active && data.waiting.length > 0
   function action(kind: FlowAction, visit?: Visit) {
-    return <button className={kind === 'dispatch' ? 'btn primary' : 'btn outline'} disabled={command.busy || (kind === 'dispatch' && (!!data?.active || !data?.waiting.length))}
+    return <button className={kind === 'dispatch' ? 'btn primary' : 'btn outline'} disabled={command.busy || !!error || (kind === 'dispatch' && (!!data?.active || !data?.waiting.length))}
       onClick={() => command.setChoice({ action: kind, visit })}>{actions[kind]}</button>
   }
   function row(v: Visit) {
     const asOf = Date.parse(data!.asOfUtc)
     const booked = v.state === 'Booked'
     const end = v.reservedEndUtc ? Date.parse(v.reservedEndUtc) : 0
-    return <article key={v.visitId + ':' + v.version} className="flow-row">
+    return <article key={v.visitId} className="flow-row">
       <div><VisitStatus visit={v} /> <strong>{v.tokenNumber ? 'Token ' + v.tokenNumber + ' · ' : ''}{v.offeringSnapshot.name}</strong>
         <small>Customer {v.customerId}</small>
         {booked && <small>Arrival {stamp(v.reservedStartUtc!)}</small>}
@@ -149,10 +159,18 @@ export function OperatorBoard({ session }: { session: CatalogSession }) {
     {command.notice && <Notice>{command.notice}</Notice>}
     {!data && loading && <div className="panel flow-skeleton" role="status">Loading counter status…</div>}
     {data && <>
+      <div className="shift-summary" aria-label="Counter overview">
+        <div className={ready ? 'counter-ready' : ''}>
+          <small>Counter</small><strong>{data.active ? 'Serving' : ready ? 'Ready to call' : 'Available'}</strong>
+        </div>
+        <div><small>In line</small><strong key={data.waiting.length}>{data.waiting.length}</strong></div>
+        <div><small>Arrivals</small><strong key={data.booked.length}>{data.booked.length}</strong></div>
+        <div><small>Closed</small><strong key={data.closedToday.length}>{data.closedToday.length}</strong></div>
+      </div>
       <section className="panel flow-section counter-section"><div className="flow-heading"><h2>At the counter</h2>{action('dispatch')}</div>
         {data.active ? row(data.active) : <p>The counter is available.</p>}</section>
       <section className="panel flow-section"><h2>Waiting <small>{data.waiting.length}</small></h2>
-        {data.waiting.length ? data.waiting.map(row) : <p>No customers are waiting.</p>}</section>
+        {data.waiting.length ? data.waiting.map(row) : <p>No customers are waiting. Check in a booked customer or register a walk-in.</p>}</section>
       <section className="panel flow-section"><h2>Booked arrivals <small>{data.booked.length}</small></h2>
         {data.booked.length ? data.booked.map(row) : <p>No open reservations.</p>}</section>
       <section className="panel flow-section"><h2>Closed today <small>{data.closedToday.length}</small></h2>
@@ -174,6 +192,7 @@ export function CustomerTracker({ session, initial, onNew }: { session: CatalogS
     <div className="flow-toolbar" aria-live="polite"><VisitStatus visit={visit} /><LiveBadge state={link} /></div>
     {changed && <VisitUpdate key={visit.version} state={visit.state} />}
     <h2>{visit.offeringSnapshot.name}</h2>
+    <p className="flow-guidance">{guidance[visit.state]}</p>
     {visit.tokenNumber != null && <p className="queue-token">Token {visit.tokenNumber}</p>}
     {visit.state === 'Waiting' && <div className="flow-position" key={visit.aheadCount} aria-live="polite">
       <strong>{visit.aheadCount} ahead</strong><span>Estimated wait · {visit.estimatedWaitMinutes} min</span>

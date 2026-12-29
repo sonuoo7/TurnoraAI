@@ -1,0 +1,62 @@
+{
+  "traceId": "e5b6af08d08e060cee2b5e085e71f322",
+  "observedSpans": 20,
+  "selectedPath": [
+    {
+      "service": "Gateway",
+      "operation": "HTTP POST /api/v1/queue/dispatch",
+      "parent": null,
+      "id": "17e13ce2da701306",
+      "ms": 47.891
+    },
+    {
+      "service": "Gateway",
+      "operation": "HTTP POST",
+      "parent": "17e13ce2da701306",
+      "id": "a3502d566a278a1d",
+      "ms": 46.901
+    },
+    {
+      "service": "Queue",
+      "operation": "HTTP POST /api/v1/queue/dispatch",
+      "parent": "a3502d566a278a1d",
+      "id": "a8bfab870027cfb8",
+      "ms": 46.493
+    },
+    {
+      "service": "Queue",
+      "operation": "visit.publish",
+      "parent": "a8bfab870027cfb8",
+      "id": "e4594e5b99fe3c3d",
+      "ms": 7.697
+    },
+    {
+      "service": "Notification",
+      "operation": "notification.consume",
+      "parent": "e4594e5b99fe3c3d",
+      "id": "7418197d4ebea564",
+      "ms": 5.913
+    },
+    {
+      "service": "Notification",
+      "operation": "sqlite.command",
+      "parent": "7418197d4ebea564",
+      "id": "4244365e405c2591",
+      "ms": 0.071
+    },
+    {
+      "service": "Notification",
+      "operation": "sqlite.command",
+      "parent": "7418197d4ebea564",
+      "id": "5f95482f13c4deb0",
+      "ms": 0.075
+    },
+    {
+      "service": "Notification",
+      "operation": "sqlite.command",
+      "parent": "7418197d4ebea564",
+      "id": "61add5c184511578",
+      "ms": 0.083
+    }
+  ]
+}

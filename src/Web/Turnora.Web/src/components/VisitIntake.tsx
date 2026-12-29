@@ -10,13 +10,13 @@ function clockTime(utc: string, zone: string) {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: zone }).format(new Date(utc))
 }
 
-export function VisitIntake({ workspace }: { workspace: Workspace }) {
+export function VisitIntake({ workspace, selectedService }: { workspace: Workspace; selectedService?: string }) {
   const { session, offerings, profile } = workspace
   const customer = profile.role === 'Customer'
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [availability, setAvailability] = useState<Availability>()
   const [window, setWindow] = useState('')
-  const [service, setService] = useState(offerings[0]?.offeringId ?? '')
+  const [service, setService] = useState(selectedService || offerings[0]?.offeringId || '')
   const [customerId, setCustomerId] = useState('')
   const [visit, setVisit] = useState<Visit | null>(null)
   const [loading, setLoading] = useState(customer)
@@ -68,7 +68,7 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (sending.current) return
+    if (sending.current || busy || loading || !service || (customer && !window)) return
     const data = customer ? { offeringId: service, startUtc: window } : { offeringId: service, customerId: customerId.trim() }
     const body = JSON.stringify(data)
     if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() }
@@ -95,6 +95,8 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
     </div>
     {!customer && <button className="btn outline" onClick={() => { setVisit(null); setCustomerId('') }}>Register another walk-in</button>}
   </section>
+  const selected = offerings.find(item => item.offeringId === service)
+  const slot = availability?.items.find(item => item.startUtc === window)
   return <form className="panel editor visit-panel" onSubmit={submit} aria-busy={busy || loading}>
     <div className="section-title"><Icon name="clock" /><h2>{customer ? 'Reserve an arrival window' : 'Register a walk-in'}</h2></div>
     <p>{customer ? 'Choose when to arrive. Service order begins at physical check-in.' : 'Confirm the customer is present before registering their arrival.'}</p>
@@ -103,11 +105,17 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
     <Field label="Service">{attrs => <select {...attrs} required value={service} onChange={e => setService(e.target.value)} disabled={busy}>
       {offerings.map(o => <option key={o.offeringId} value={o.offeringId}>{o.name}</option>)}</select>}</Field>
     {!offerings.length && <Notice>No services have been added yet.</Notice>}
+    {customer && selected && <section className="prep-preview" aria-label="Before arrival" key={service}>
+      <h3>Before you arrive <small>{selected.durationMinutes} min service</small></h3>
+      {selected.checklist.length ? <ul>{selected.checklist.map((step,i) =>
+        <li key={i}>{step}</li>)}</ul> : <p>No preparation required.</p>}
+    </section>}
     {customer ? <>
       <Field label="Arrival date">{attrs => <input {...attrs} type="date" value={date} required disabled={busy} onChange={e => {
         setAvailability(undefined); setWindow(''); setDate(e.target.value)
       }} />}</Field>
-      {loading && <p role="status">Loading your visit…</p>}
+      {loading && <div role="status" className="flow-skeleton intake-load">Loading your visit…</div>}
+      {availability && !availability.items.length && <p role="status">No openings on this date. Try another day within the next seven dates.</p>}
       {availability && <Field label={'Available arrival windows · ' + availability.zone}>{attrs =>
         <select {...attrs} required value={window} disabled={busy || !availability.items.length} onChange={e => setWindow(e.target.value)}>
           <option value="">{availability.items.length ? 'Select an arrival window' : 'No windows available on this date'}</option>
@@ -115,9 +123,13 @@ export function VisitIntake({ workspace }: { workspace: Workspace }) {
         </select>}</Field>}
     </> : <Field label="Customer ID" hint="Use the customer ID from their signed-in My visit screen.">{attrs =>
       <input {...attrs} required pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}" value={customerId} disabled={busy} onChange={e => setCustomerId(e.target.value)} />}</Field>}
+    {customer && slot && availability && <div className="arrival-review" role="status">
+      <strong>{date} · {clockTime(slot.startUtc, availability.zone)} – {clockTime(slot.endUtc, availability.zone)} {availability.zone}</strong>
+      <span>This reserves arrival only. Check in with staff at the counter to join the queue.</span>
+    </div>}
     {error && <Notice error>{error}</Notice>}
-    {customer && error && <button type="button" className="btn outline" onClick={() => setReload(n => n + 1)}>Refresh availability</button>}
-    <button className="btn primary" disabled={loading || busy || !service || (customer && !window)}>
+    {customer && error && <button type="button" className="btn outline" disabled={busy || loading} onClick={() => setReload(n => n + 1)}>Refresh availability</button>}
+    <button className="btn primary" disabled={loading || busy || !service || (customer && !slot)}>
       {busy ? <PendingIcon /> : <Icon name="check" />}{customer ? 'Book arrival' : 'Confirm walk-in'}
     </button>
   </form>
